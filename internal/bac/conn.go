@@ -47,6 +47,20 @@ type Session struct {
 
 // CheckSocket checks everything about cfg that can be checked without opening a socket.
 func CheckSocket(cfg *config.SocketConfig) error {
+	_, err := checkSocket(cfg)
+	return err
+}
+
+// checkSocket is CheckSocket, and returns the allow-list of cfg.
+func checkSocket(cfg *config.SocketConfig) (*allowList, error) {
+	if err := checkSocketAddrs(cfg); err != nil {
+		return nil, err
+	}
+	return parseAllowList(cfg)
+}
+
+// checkSocketAddrs checks the addresses and the interface of cfg.
+func checkSocketAddrs(cfg *config.SocketConfig) error {
 	if cfg.BBMD != "" {
 		if _, err := config.ParseHostPort(cfg.BBMD); err != nil {
 			return fmt.Errorf("--bbmd: %w", err)
@@ -131,7 +145,8 @@ func ResolveEndpoint(ctx context.Context, raw string) (bip.Endpoint, error) {
 // device and waits until the BBMD has accepted the registration. logw receives the
 // diagnostics of --debug. extra options are applied last.
 func Open(ctx context.Context, cfg *config.SocketConfig, logw io.Writer, extra ...client.Option) (*Session, error) {
-	if err := CheckSocket(cfg); err != nil {
+	allow, err := checkSocket(cfg)
+	if err != nil {
 		return nil, errs.WrapValidation(err)
 	}
 	timeout := Timeout(cfg.Timeout)
@@ -161,6 +176,7 @@ func Open(ctx context.Context, cfg *config.SocketConfig, logw io.Writer, extra .
 	if cfg.Debug && logw != nil {
 		opts = append(opts, client.WithLogger(slog.New(slog.NewTextHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 	}
+	opts = append(opts, allow.options()...)
 	c, err := client.New(append(opts, extra...)...)
 	if err != nil {
 		return nil, bindError(cfg.LocalPort, err)

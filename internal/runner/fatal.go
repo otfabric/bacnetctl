@@ -76,7 +76,7 @@ func errorInfoFromErr(err error) types.ErrorInfo {
 			Code:    e.Code,
 			Message: msg,
 			BACnet:  e.Remote,
-		}
+		}.WithPolicy(e)
 	}
 	return types.ErrorInfo{
 		Kind:    string(errs.KindInternal),

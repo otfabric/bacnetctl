@@ -14,6 +14,15 @@ type SocketConfig struct {
 	Timeout   uint32 `env:"BACNETCTL_TIMEOUT" desc:"APDU timeout in milliseconds: how long to wait for the answer to one request (0 = 3000)" flag:"timeout"`
 	Retries   uint8  `env:"BACNETCTL_RETRIES" desc:"Retransmissions of an unanswered read request (writes are never sent twice)" flag:"retries"`
 	Debug     bool   // set from global --debug (root persistent flag)
+	// The allow-list: the services bacnetctl may send (go-bacnet's
+	// WithAllowedConfirmedServices and WithAllowedUnconfirmedServices). Without
+	// any of these flags there is none. No environment variables: the list
+	// belongs on the command line, or in the file it names.
+	AllowConfirmed     []string `desc:"Send only these confirmed services: names (read-property) or service choices (12); repeatable or comma-separated" flag:"allow-confirmed-service"`
+	AllowUnconfirmed   []string `desc:"Send only these unconfirmed services: names (who-is) or service choices (8); repeatable or comma-separated" flag:"allow-unconfirmed-service"`
+	AllowNoConfirmed   bool     `desc:"Send no confirmed service at all" flag:"allow-no-confirmed-services"`
+	AllowNoUnconfirmed bool     `desc:"Send no unconfirmed service at all" flag:"allow-no-unconfirmed-services"`
+	AllowListFile      string   `desc:"Read the allow-list from this JSON file instead of the --allow-* flags" flag:"allow-list-file"`
 }
 
 // ConnConfig is a socket plus the device a command addresses.

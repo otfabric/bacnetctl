@@ -6,13 +6,14 @@
 |------|---------|
 | 0 | Success (`ExitOK`) |
 | 2 | Usage (`KindUsage`): unknown command or flag, wrong number of arguments, a value a flag cannot hold, a device management command or a `delete` without `--yes-i-am-sure` |
-| 3 | Invalid input (`KindInvalidInput`): an object, property, value, address, combination of flags or environment variable that does not make sense, or a device file of `server run` that cannot be served. Nothing was sent (nothing was bound) |
+| 3 | Invalid input (`KindInvalidInput`): an object, property, value, address, combination of flags or environment variable that does not make sense, a device file of `server run` that cannot be served, or an allow-list (`--allow-*`, `--allow-list-file`) that is malformed or contradicts itself. Nothing was sent (nothing was bound) |
 | 4 | Transport (`KindTransport`): the local UDP port is in use or cannot be opened, a host name does not resolve, a datagram cannot be sent, a BBMD does not accept the foreign device registration |
 | 5 | Timeout (`KindTimeout`): the device did not answer in time. For a request that changes the device (a write, an acknowledgement, a restart) this means the **outcome is unknown**: code `outcome_unknown` |
 | 6 | Device or protocol (`KindDevice`, `KindProtocol`): the device refused the request with an Error, a Reject or an Abort, or what it sent violates the protocol |
 | 7 | Partial success (`ExitPartial`): a **valid** result was written to stdout, and it holds failures: a property of `read` or `describe` the device refused, a write of a `write` with several properties the device refused (those before it are written, those after it are not), an object of `objects` whose name could not be read, a device of `discover --names` that did not give its names |
 | 8 | Unsupported (`KindUnsupported`): the operation is not supported: code `unsupported` (an optional service the device does not provide, such as ReadPropertyMultiple for `required` and `optional`) |
 | 10 | Output / internal (`KindOutput`, `KindInternal`): the result could not be written, or something unexpected happened |
+| 12 | Policy denied (`KindPolicyDenied`): the allow-list refused a service the command was about to send: code `policy_denied`. Nothing was sent |
 | 130 | Interrupted (`KindInterrupted`): Ctrl-C or SIGTERM before a one-shot command had its result |
 
 **Kind vs code:** `kind` drives the exit code; `code` in the JSON error object is stable for machines. Do not parse the human `message`.
@@ -29,6 +30,7 @@
 | `unsupported` | `unsupported` |
 | `internal` | `internal_unexpected` |
 | `interrupted` | `context_canceled` |
+| `policy_denied` | `policy_denied` |
 
 The code of a `device_error` is not a closed list: it follows what the device answers. A code or reason go-bacnet has no name for is written `code_N` or `reason_N`. The error object carries the device's answer in full under `bacnet`: see [json-output.md](json-output.md).
 
@@ -46,8 +48,10 @@ The code of a `device_error` is not a closed list: it follows what the device an
 
 **Commands that change a device:** `write`, `release`, `create`, `delete`, `ack`, `time sync`, `file put`, `reinitialize` and `comm-control` validate everything before sending; a rejected invocation exits `2` or `3` and has sent nothing. The password of `reinitialize` and `comm-control` (and of `server run`) is part of that: a password file that cannot be read is `3` with `input_file_open_failed`; a file of more than 4096 octets, a password longer than 20 octets, or both `--password` and `--password-file` (or both of their variables) is `3` with `invalid_input`. Without `--yes-i-am-sure` the exit code is `2` and no password is read. A refusal by the device exits `6`, a missing answer `5` (outcome unknown). `time sync` is an unconfirmed service: it exits `0` once the request is sent.
 
+**Allow-list:** `--allow-confirmed-service`, `--allow-unconfirmed-service`, `--allow-no-confirmed-services`, `--allow-no-unconfirmed-services` and `--allow-list-file` restrict the services a command may send (go-bacnet's `client.WithAllowedConfirmedServices` and `client.WithAllowedUnconfirmedServices`; see the README). A service the list does not allow is refused before it is sent: the command exits `12` with kind and code `policy_denied`, and the JSON error object names the service and where it was for (`reason`, `operation`, `service`, `target`: [json-output.md](json-output.md)). A command whose result has several parts reports a refused part in that part, and exits `7` (`discover --names`). An allow-list that cannot be used exits `3` and sends nothing: a service name or number that is not one of its kind, an empty value, a list together with the `--allow-no-…` flag of its kind, or the file together with the flags is `invalid_input`; a file that cannot be read is `input_file_open_failed`; a file that is not JSON, has an unknown field, an empty list, both forms for one kind, or restricts nothing is `invalid_config`. Without these flags there is no allow-list. The operation classes of go-bacnet still apply: `reinitialize` and `comm-control` need `--yes-i-am-sure` (`2`) whatever the list allows.
+
 **`--debug`:** adds the diagnostics of the BACnet client and, after a fatal error, the chain of causes (`cause: …` lines) on stderr. It does not change stdout or the exit code.
 
-**Organisation table:** these codes follow the OT Fabric CLI exit-code table. bacnetctl does not use `1` and `9`: they keep their organisation meaning and are not reused for anything else.
+**Organisation table:** these codes follow the OT Fabric CLI exit-code table. bacnetctl does not use `1` and `9`: they keep their organisation meaning and are not reused for anything else. `11` and `12` are for the tool to define: bacnetctl does not use `11`, and uses `12` for a refusal of the allow-list, as profinetctl does.
 
 **Format variable:** `BACNETCTL_FORMAT` is the name to use; `BACNETCTL_OUTPUT_FORMAT` stays accepted. When both are set, `BACNETCTL_FORMAT` wins.

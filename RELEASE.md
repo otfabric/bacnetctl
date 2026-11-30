@@ -1,5 +1,23 @@
 # bacnetctl Releases
 
+## v0.11.0
+
+**Date:** 2026-12-01
+**Previous release:** v0.10.2
+
+Adds an allow-list of the services bacnetctl may send, with go-bacnet's own allow-lists, and exit code `12` for a request it refuses. Without the new flags nothing changes: there is no allow-list, the commands send what they sent before, and the exit codes and the JSON output of v0.10.2 are unchanged.
+
+### Added
+
+- **Allow-list** on every command that talks to a network (README, "Allow-list"): `--allow-confirmed-service` and `--allow-unconfirmed-service` (repeatable, or comma-separated; the name of the service in BACnetServicesSupported, such as `read-property` or `who-is`, or its service choice) pass go-bacnet's `client.WithAllowedConfirmedServices` and `client.WithAllowedUnconfirmedServices`. As in go-bacnet each kind stands on its own: a kind without a list is not restricted. `--allow-no-confirmed-services` and `--allow-no-unconfirmed-services` give the empty list, which allows nothing of that kind; no other spelling does (an empty value, or an empty list in the file, is refused). `--allow-list-file FILE` reads the same list from a JSON file (`confirmed_services`, `unconfirmed_services`, `no_confirmed_services`, `no_unconfirmed_services`). The operation classes go-bacnet already had still apply: `reinitialize` and `comm-control` still need `--yes-i-am-sure`. `server run` is not a client and has none of these flags.
+- **Exit code `12`**, kind and code `policy_denied`: the allow-list refused a service and nothing was sent. The JSON error object adds `reason` (`"policy_denied"`), `operation` (the name of the service), `service` (`choice`, `confirmed`) and `target` (`address`, and `network`, `mac`, `broadcast`) (docs/exitcodes.md, docs/json-output.md). A command with a result of several parts reports a refused part in that part and exits `7` (`discover --names`). A malformed or contradictory allow-list exits `3` (`invalid_input`; `input_file_open_failed` and `invalid_config` for the file) before anything is sent.
+
+### Changed
+
+- Built on go-bacnet v0.15.0 (was v0.14.0) (go-bacnet RELEASE.md, v0.15.0): no public API change and no behaviour change; it adds an internal BVLC-SC codec that nothing uses.
+
+---
+
 ## v0.10.2
 
 **Date:** 2026-11-30

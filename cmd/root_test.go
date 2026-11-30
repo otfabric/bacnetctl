@@ -148,6 +148,13 @@ func TestCommandsAreDocumented(t *testing.T) {
 		if !strings.HasPrefix(strings.TrimSpace(line), "--") || strings.Contains(line, "--help") {
 			continue
 		}
+		if strings.HasPrefix(strings.TrimSpace(line), "--allow-") {
+			// The allow-list is on the command line only (README, Allow-list).
+			if i >= 0 {
+				t.Errorf("allow-list flag with an environment variable: %s", strings.TrimSpace(line))
+			}
+			continue
+		}
 		if i < 0 {
 			t.Errorf("flag without an environment variable: %s", strings.TrimSpace(line))
 			continue

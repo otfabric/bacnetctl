@@ -138,6 +138,26 @@ func TestRenderFatal(t *testing.T) {
 		t.Errorf("json with debug: stderr %q", stderr.String())
 	}
 
+	// A refusal of the allow-list: exit 12 and the request in the error object.
+	n := uint16(5)
+	denied := errs.New(errs.KindPolicyDenied, errs.CodePolicyDenied, "refused", nil)
+	denied.Policy = &errs.Policy{Operation: "read-property", Service: errs.PolicyService{Choice: 12, Confirmed: true},
+		Target: &errs.PolicyTarget{Address: "10.0.0.1:47808", Network: &n, MAC: "0a"}}
+	stdout.Reset()
+	if code := RenderFatal(inv, denied, &stdout, &stderr, false); code != 12 || !strings.Contains(stdout.String(), `"reason": "policy_denied",
+    "operation": "read-property",
+    "service": {
+      "choice": 12,
+      "confirmed": true
+    },
+    "target": {
+      "address": "10.0.0.1:47808",
+      "network": 5,
+      "mac": "0a"
+    }`) {
+		t.Errorf("policy_denied: %d\n%s", code, stdout.String())
+	}
+
 	// An untyped error is an internal one; a typed one without message takes its cause's.
 	stdout.Reset()
 	if code := RenderFatal(inv, cause, &stdout, &stderr, false); code != 10 || !strings.Contains(stdout.String(), `"internal_unexpected"`) {

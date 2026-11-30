@@ -51,6 +51,9 @@ func WrapError(err error) error {
 		bvlcRe *client.BVLCResultError
 	)
 	switch {
+	case errors.Is(err, client.ErrServiceNotAllowed):
+		// Before ErrUnsupported, which it wraps.
+		return policyDenied(err)
 	case errors.As(err, &wpm):
 		e := remoteError(wpm.Class, wpm.Code, err)
 		e.Message = fmt.Sprintf("%s (first failed write: %s %s)", e.Message, ObjectName(wpm.FirstFailed), PropertyName(wpm.FirstProperty.Identifier))
@@ -121,7 +124,8 @@ func EmbeddedErrorInfo(err error) *types.ErrorInfo {
 		return nil
 	}
 	if e, ok := errs.As(WrapError(err)); ok {
-		return &types.ErrorInfo{Kind: string(e.Kind), Code: e.Code, Message: e.Error(), BACnet: e.Remote}
+		info := types.ErrorInfo{Kind: string(e.Kind), Code: e.Code, Message: e.Error(), BACnet: e.Remote}.WithPolicy(e)
+		return &info
 	}
 	return &types.ErrorInfo{Kind: string(errs.KindInternal), Code: errs.CodeInternalUnexpected, Message: err.Error()}
 }

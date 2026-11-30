@@ -144,6 +144,7 @@ An object is written **type:instance** (`analog-input:1`, or short `ai:1`), a pr
 - [Usage](#usage)
   - [General CLI usage](#general-cli-usage)
   - [Addressing a device](#addressing-a-device)
+  - [Allow-list](#allow-list)
   - [Common commands](#common-commands)
   - [Serve a simulated device](#serve-a-simulated-device)
 - [Environment variable configuration](#environment-variable-configuration)
@@ -315,6 +316,7 @@ Every command has `--help`, with a description and examples.
 | 7 | Partial success: a valid result that holds failures |
 | 8 | Unsupported by the peer |
 | 10 | Output or internal error |
+| 12 | Policy denied: the allow-list (`--allow-*`) refused a service; nothing was sent |
 | 130 | Interrupted before a result |
 
 See [docs/exitcodes.md](docs/exitcodes.md) for the details and the `code` values.
@@ -344,6 +346,68 @@ Only one program on a host can hold port 47808. If a BACnet workstation, gateway
 | `--bbmd host[:port]`, `--bbmd-ttl` | Register as a foreign device with this BBMD and send broadcasts through it. bacnetctl waits for the BBMD to accept before it goes on. The registration lapses by itself after the time-to-live (60 s by default) |
 | `--timeout` | APDU timeout in milliseconds: how long one request waits for its answer (3000 by default) |
 | `--retries` | How often an unanswered **read** is sent again (3 by default). A write is never sent twice |
+| `--allow-confirmed-service`, `--allow-unconfirmed-service`, `--allow-no-confirmed-services`, `--allow-no-unconfirmed-services`, `--allow-list-file` | Restrict the services bacnetctl may send: see [Allow-list](#allow-list) |
+
+### Allow-list
+
+The `--allow-*` flags of every command that talks to a network restrict the services bacnetctl may send, with go-bacnet's own allow-lists (`client.WithAllowedConfirmedServices`, `client.WithAllowedUnconfirmedServices`). It is a local measure, checked before anything is sent: it authenticates nobody and decides nothing about a device; it keeps a script or an operator from sending what they should not. Without any of these flags there is no allow-list, and bacnetctl sends what it sent before.
+
+| Flag | Meaning |
+|---|---|
+| `--allow-confirmed-service SERVICE` | send only these confirmed services (repeatable, or comma-separated): the name of the service in BACnetServicesSupported (`read-property`, `read-property-multiple`, `write-property`, `subscribe-cov`, ...; also written `readProperty` or `ReadProperty`), or its service choice, 0-255 (`12`) |
+| `--allow-unconfirmed-service SERVICE` | send only these unconfirmed services: `who-is`, `who-has`, `time-synchronization`, `utc-time-synchronization`, ..., or the service choice (`8`) |
+| `--allow-no-confirmed-services`, `--allow-no-unconfirmed-services` | send no service of that kind at all |
+| `--allow-list-file FILE` | the allow-list as a JSON file, instead of the flags above: `{"confirmed_services": ["read-property", 14], "unconfirmed_services": ["who-is"], "no_confirmed_services": false, "no_unconfirmed_services": false}`; a service is a name or a choice, an unknown field is an error |
+
+- **Each kind on its own**, as in go-bacnet: a kind without a list is not restricted. `--allow-confirmed-service read-property` alone still lets `time sync` send a TimeSynchronization; add `--allow-no-unconfirmed-services` (or the services of that kind) to restrict both.
+- **An empty list allows nothing** of its kind (go-bacnet's rule), and only `--allow-no-confirmed-services`, `--allow-no-unconfirmed-services` (or `no_…` in the file) make one. An empty value (`--allow-confirmed-service ""`), an empty list in the file, a file that restricts neither kind, a list together with its `no_…` flag, or the file together with the flags is refused (exit 3), so that a mistake cannot turn into a list that allows nothing, or into no list at all.
+- **The operation classes still apply**: a listed service is sent only when go-bacnet would send it without the list. `reinitialize` and `comm-control` still need `--yes-i-am-sure` (exit 2 without it).
+- **A refusal** exits `12` with kind and code `policy_denied`; nothing was sent. With `--format json` the error object names the service (`operation`, `service` with `choice` and `confirmed`) and where it was for (`target`: `address`, and `network`, `mac` for a device behind a router, `broadcast`) ([docs/exitcodes.md](docs/exitcodes.md), [docs/json-output.md](docs/json-output.md)). A command whose result has several parts reports a refused part as a part that failed, with exit code `7` (`discover --names`: the names of a device).
+- **On the command line only**: the allow-list flags have no environment variable, so a variable left in the environment cannot restrict or open up a command; put a list you reuse in a file.
+- **Not covered**: answers to the requests of devices (a SimpleACK of a confirmed notification), network layer messages (`router list`, Who-Is-Router-To-Network) and BVLC messages (`bbmd`, the foreign device registration of `--bbmd`). `server run` is a device, not a client: the flags are not on it.
+
+What the commands send (a command may need more where a device answers otherwise, for example `read-property` where a device does not implement ReadPropertyMultiple):
+
+| Command | Services |
+|---|---|
+| `discover`, `whohas` | `who-is`, `who-has` (unconfirmed); `discover --names` also `read-property-multiple` |
+| `read` | `read-property` (one property), `read-property-multiple` (several) |
+| `write` | `write-property` (one), `write-property-multiple` (several); without a type (`auto`) also `read-property` |
+| `release` | `write-property` |
+| `objects`, `device` | `read-property`, `read-property-multiple` |
+| `describe` | `read-property-multiple` |
+| `monitor` | `subscribe-cov` (`--property`: `subscribe-cov-property`; `--poll`: as `read`) |
+| `alarms` | `get-event-information` (`get-alarm-summary` for a device that does not implement it) |
+| `ack` | `acknowledge-alarm`; without `--state` and `--sequence` also `read-property` |
+| `trend` | `read-range` (and `read-property` for the number of records, left out when refused) |
+| `file get`, `file put` | `atomic-read-file`, `atomic-write-file` |
+| `create`, `delete` | `create-object`, `delete-object` |
+| `time sync` | `time-synchronization` (`--utc`: `utc-time-synchronization`), unconfirmed |
+| `reinitialize`, `comm-control` | `reinitialize-device`, `device-communication-control` |
+
+```console
+$ bacnetctl write --device 127.0.0.1:47809 av:1 present-value real:22 --allow-confirmed-service read-property
+error: refused by the allow-list: write-property (confirmed service 15) to 127.0.0.1:47809; nothing was sent
+$ echo $?
+12
+$ bacnetctl time sync --device 127.0.0.1:47809 --allow-no-unconfirmed-services --format json
+{
+  "error": {
+    "kind": "policy_denied",
+    "code": "policy_denied",
+    "message": "refused by the allow-list: time-synchronization (unconfirmed service 6) to 127.0.0.1:47809; nothing was sent",
+    "reason": "policy_denied",
+    "operation": "time-synchronization",
+    "service": {
+      "choice": 6,
+      "confirmed": false
+    },
+    "target": {
+      "address": "127.0.0.1:47809"
+    }
+  }
+}
+```
 
 ### Common Commands
 
@@ -863,7 +927,7 @@ The hex is the UDP payload, as copied from a packet capture; spaces, colons and 
 
 ## Environment Variable Configuration
 
-Every flag that is part of a command's configuration can also be set through an environment variable, which is convenient for automation and for flags you would otherwise repeat on every command (`BACNETCTL_DEVICE`, `BACNETCTL_FORMAT`). A flag on the command line wins over the environment. A value that cannot be parsed (a port that is not a number) stops bacnetctl at startup. A number in a variable is decimal, also with a leading zero (`BACNETCTL_PRIORITY=010` is ten), and a `0x` prefix is refused; a numeric flag reads `010` as octal and `0x10` as hex (see **How numbers are read** under [Write a property](#write-a-property)). The global flag `--debug` and the confirmation `--yes-i-am-sure` have no environment variable.
+Every flag that is part of a command's configuration can also be set through an environment variable, which is convenient for automation and for flags you would otherwise repeat on every command (`BACNETCTL_DEVICE`, `BACNETCTL_FORMAT`). A flag on the command line wins over the environment. A value that cannot be parsed (a port that is not a number) stops bacnetctl at startup. A number in a variable is decimal, also with a leading zero (`BACNETCTL_PRIORITY=010` is ten), and a `0x` prefix is refused; a numeric flag reads `010` as octal and `0x10` as hex (see **How numbers are read** under [Write a property](#write-a-property)). The global flag `--debug`, the confirmation `--yes-i-am-sure` and the [allow-list](#allow-list) flags have no environment variable.
 
 ```console
 export BACNETCTL_DEVICE=192.168.1.20
