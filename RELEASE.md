@@ -1,5 +1,21 @@
 # bacnetctl Releases
 
+## v0.10.1
+
+**Date:** 2026-11-30
+**Previous release:** v0.10.0
+
+No command or flag is added or changed; the exit codes and the JSON output are unchanged.
+
+### Changed
+
+- Built on go-bacnet v0.13.0 (was v0.11.2) (go-bacnet RELEASE.md, v0.12.0 and v0.13.0). v0.12.0 only adds API that bacnetctl does not use. v0.13.0 (engineering policy 1.7) adds decision points and security facts that bacnetctl does not set, so `server run` and the client commands admit what they admitted before. For the tool this means:
+  - **`server run`**: a hook or object of the simulated device that ends its goroutine no longer stops a request worker, the receive loop or housekeeping; the request it served is answered with Abort(other). The DeviceCommunicationControl and ReinitializeDevice password (`--password`, `--password-file`) is compared as a SHA-256 digest in constant time; which passwords match is unchanged. A ConfirmedPrivateTransfer whose hook fails is answered with a ConfirmedPrivateTransfer-Error; `server run` sets no PrivateTransfer hook, so its answers do not change.
+  - **Client commands**: go-bacnet's client now runs handlers and its diagnostic function on a goroutine of their own, so one that panics or ends its goroutine no longer stops the receive loop or ends the process. bacnetctl registers no handler of its own (`monitor`, `alarms` and `events` receive notifications through go-bacnet's subscriptions), so what the commands print does not change.
+- The Release workflow uses the shared `go-binary-release.yml@v3.9.0`, which refuses draft release notes.
+
+---
+
 ## v0.10.0
 
 **Date:** 2026-11-19
