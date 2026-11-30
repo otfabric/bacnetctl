@@ -1,5 +1,20 @@
 # bacnetctl Releases
 
+## v0.10.2
+
+**Date:** 2026-11-30
+**Previous release:** v0.10.1
+
+No command or flag is added or changed; the exit codes and the JSON output are unchanged.
+
+### Changed
+
+- Built on go-bacnet v0.14.0 (was v0.13.0) (go-bacnet RELEASE.md, v0.14.0). It adds two opt-in decision points (engineering policy 1.7) that bacnetctl does not set, so the client commands send and `server run` records what they did before:
+  - **Client send allow-lists** (`client.WithAllowedConfirmedServices`, `client.WithAllowedUnconfirmedServices`, with the refusal reported as `client.FactSendRefused`): a per-service list of what a client may send. bacnetctl sets no list; each command sends only the services it is for.
+  - **Route decision** (`server.WithRouteDecision`, `(*server.Server).ForgetRoute`): a decision before the server's router table records a router for a network. `server run` sets none, so it records every route it learns, as before.
+
+---
+
 ## v0.10.1
 
 **Date:** 2026-11-30
