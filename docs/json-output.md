@@ -16,7 +16,7 @@ These conventions are a **stable contract** for scripting. Field names are snake
 | Strings of a device or a client | as they were sent, control characters included. Only text and table output write those as escapes (`\x1b`, `\n`, `\u202e`) |
 | Repeated rows | `devices`, `objects`, `rows`, `properties`, `alarms`, `records`, `routers`, `entries`, `names`: **arrays of objects**, empty arrays rather than null |
 | A row that failed | `error` object (`kind`, `code`, `message`, `bacnet`); omitted when the row is fine |
-| Fatal error | one object `{"error": {"kind", "code", "message", "bacnet"}}` on stdout, nothing else, also when the invocation itself is wrong (an unknown flag, a missing argument) and JSON was asked for with `--format json` or `BACNETCTL_FORMAT=json`; see [exitcodes.md](exitcodes.md) |
+| Fatal error | one object `{"error": {"kind", "code", "message", "bacnet"}}` (a refusal of the allow-list: `reason`, `operation`, `service`, `target` instead of `bacnet`) on stdout, nothing else, also when the invocation itself is wrong (an unknown flag, a missing argument) and JSON was asked for with `--format json` or `BACNETCTL_FORMAT=json`; see [exitcodes.md](exitcodes.md) |
 
 ## Value
 
@@ -52,10 +52,14 @@ Used for a fatal error (`{"error": {…}}`) and for a row that failed.
 
 | Field | Meaning |
 |-------|---------|
-| `kind` | `usage`, `invalid_input`, `transport`, `timeout`, `device_error`, `protocol`, `unsupported`, `output`, `internal` or `interrupted` |
+| `kind` | `usage`, `invalid_input`, `transport`, `timeout`, `device_error`, `protocol`, `unsupported`, `output`, `internal`, `interrupted` or `policy_denied` |
 | `code` | stable code; see [exitcodes.md](exitcodes.md) |
 | `message` | text for people; do not parse it. In a row it is short: the name of the BACnet error |
 | `bacnet` | what the device answered, for `device_error`: `pdu` (`"error"`, `"reject"` or `"abort"`); for an error `class`, `class_id`, `code`, `code_id` (`"property"`, `2`, `"unknown-property"`, `32`); for a reject or an abort `reason`, `reason_id` |
+| `reason` | `"policy_denied"` when the allow-list (`--allow-*`) refused the request; nothing was sent. The fields below come with it |
+| `operation` | the service that was refused, by its name in BACnetServicesSupported (`"write-property"`, `"who-is"`; `"confirmed-service-N"` for a choice without a name) |
+| `service` | `choice` (the service choice, `15`) and `confirmed` (`true` for a confirmed service) |
+| `target` | where the request was for: `address` (the IP address and port it would have been sent to; omitted when there was none), `network` and `mac` for a device behind a router (`network` alone for a broadcast on a remote network), `broadcast` (`true` for a broadcast) |
 
 ```json
 {
@@ -64,6 +68,22 @@ Used for a fatal error (`{"error": {…}}`) and for a row that failed.
     "code": "unknown_object",
     "message": "the device refused the request: unknown-object (error class object)",
     "bacnet": {"pdu": "error", "class": "object", "class_id": 1, "code": "unknown-object", "code_id": 31}
+  }
+}
+```
+
+A refusal of the allow-list (exit `12`):
+
+```json
+{
+  "error": {
+    "kind": "policy_denied",
+    "code": "policy_denied",
+    "message": "refused by the allow-list: write-property (confirmed service 15) to 127.0.0.1:47809; nothing was sent",
+    "reason": "policy_denied",
+    "operation": "write-property",
+    "service": {"choice": 15, "confirmed": true},
+    "target": {"address": "127.0.0.1:47809"}
   }
 }
 ```

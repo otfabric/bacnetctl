@@ -19,4 +19,7 @@ const (
 	KindInterrupted Kind = "interrupted"
 	// KindUnsupported is an operation the peer does not support.
 	KindUnsupported Kind = "unsupported"
+	// KindPolicyDenied is a request the allow-list of the invocation
+	// (--allow-*-service, --allow-list-file) refused: nothing was sent.
+	KindPolicyDenied Kind = "policy_denied"
 )

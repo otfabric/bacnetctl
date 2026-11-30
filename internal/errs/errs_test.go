@@ -65,6 +65,8 @@ func TestExitCodes(t *testing.T) {
 		KindTimeout:      5,
 		KindProtocol:     6,
 		KindDevice:       6,
+		KindUnsupported:  8,
+		KindPolicyDenied: 12,
 		KindOutput:       10,
 		KindInternal:     10,
 		Kind("new"):      10,

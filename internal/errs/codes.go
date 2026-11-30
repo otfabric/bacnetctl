@@ -38,6 +38,9 @@ const (
 	CodeUnsupported       = "unsupported"
 	CodeBVLCResult        = "bvlc_result"
 
+	// A request the allow-list refused: nothing was sent.
+	CodePolicyDenied = "policy_denied"
+
 	// Prefixes of the codes of a Reject and an Abort: the reason name follows, as in
 	// reject_unrecognized_service. The code of an Error is the BACnet error code itself,
 	// as in unknown_object.

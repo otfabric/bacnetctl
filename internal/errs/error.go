@@ -15,6 +15,38 @@ type Error struct {
 	Cause   error
 	// Remote is what the device answered, when the failure is its Error, Reject or Abort.
 	Remote *Remote
+	// Policy is the request the allow-list refused (KindPolicyDenied).
+	Policy *Policy
+}
+
+// Policy is a request the allow-list refused: its service and where it was
+// for.
+type Policy struct {
+	// Operation is the name of the service ("read-property"), or
+	// "confirmed-service-N" / "unconfirmed-service-N" for a choice without one.
+	Operation string `json:"-"`
+	// Service is the service choice and its kind.
+	Service PolicyService `json:"-"`
+	// Target is where the request was for; nil when the refusal reported
+	// none.
+	Target *PolicyTarget `json:"-"`
+}
+
+// PolicyService is the service of a refused request.
+type PolicyService struct {
+	Choice    uint8 `json:"choice"`
+	Confirmed bool  `json:"confirmed"`
+}
+
+// PolicyTarget is where a refused request was for: the B/IP address of the
+// datagram (the device, its router, or a broadcast address), the BACnet
+// network and MAC of a device behind a router, and whether it was a
+// broadcast.
+type PolicyTarget struct {
+	Address   string  `json:"address,omitempty"`
+	Network   *uint16 `json:"network,omitempty"`
+	MAC       string  `json:"mac,omitempty"`
+	Broadcast bool    `json:"broadcast,omitempty"`
 }
 
 // Remote is the refusal of a device: a BACnet Error (class and code), a Reject or an

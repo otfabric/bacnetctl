@@ -13,6 +13,7 @@ const (
 	ExitPartial      = 7
 	ExitUnsupported  = 8
 	ExitInternal     = 10
+	ExitPolicyDenied = 12
 	ExitInterrupted  = 130
 )
 
@@ -31,6 +32,8 @@ func ExitCodeForKind(k Kind) int {
 		return ExitProtocol
 	case KindUnsupported:
 		return ExitUnsupported
+	case KindPolicyDenied:
+		return ExitPolicyDenied
 	case KindInterrupted:
 		return ExitInterrupted
 	case KindOutput, KindInternal:
