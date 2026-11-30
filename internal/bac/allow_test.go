@@ -81,6 +81,11 @@ func TestParseAllowList(t *testing.T) {
 	if err != nil || l.confirmed == nil || len(l.confirmed) != 0 || l.unconfirmed != nil {
 		t.Fatalf("no confirmed: %+v %v", l, err)
 	}
+	// Open checks the list before it opens a socket.
+	s, err := Open(t.Context(), &config.SocketConfig{AllowConfirmed: []string{"who-is"}}, nil)
+	if s != nil || err == nil || errs.ExitCodeForKind(mustKind(t, err)) != 3 {
+		t.Fatalf("Open with a bad list: %v %v", s, err)
+	}
 }
 
 func TestRefusalOf(t *testing.T) {
