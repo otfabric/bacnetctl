@@ -1,5 +1,21 @@
 # bacnetctl Releases
 
+## v0.11.1
+
+**Date:** 2026-12-01
+**Previous release:** v0.11.0
+
+No command or flag is added or changed; every command behaves as in v0.11.0, and the exit codes and the JSON output are unchanged.
+
+### Changed
+
+- Built on go-bacnet v0.17.0 (was v0.15.0) (go-bacnet RELEASE.md, v0.16.0 and v0.17.0). Both releases only add API, and the BACnet/IP client and server that bacnetctl uses behave as before. What they add, bacnetctl does not expose yet:
+  - **BACnet/SC node** (v0.16.0, package `sc`): a BACnet/SC datalink with its hub connector, usable as the transport of the client and the server. Its WebSocket transport is the separate module `go-bacnet/scws`, which bacnetctl does not depend on. bacnetctl still speaks BACnet/IP only.
+  - **BACnet/SC hub function** (v0.17.0, `sc.NewHub`), with an admission decision for each connecting node.
+  - The one fix in these releases (v0.16.0, the internal BVLC-SC codec now encodes and parses a NAK for an unknown BVLC function) is in BACnet/SC code that bacnetctl does not use.
+
+---
+
 ## v0.11.0
 
 **Date:** 2026-12-01
