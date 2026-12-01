@@ -133,7 +133,7 @@ func Write(ctx context.Context, cfg *config.WriteConfig, object, property, value
 		return nil, WrapError(err)
 	}
 	res := &types.WriteResult{
-		Target: TargetText(target), ObjectRef: objRef(req.Object), PropertyRef: propRef(req.Property),
+		Target: s.TargetText(target), ObjectRef: objRef(req.Object), PropertyRef: propRef(req.Property),
 		Value: ValueOf(req.Object.Type, req.Property.Identifier, v), Priority: req.Priority, Status: StatusWritten, RTTMS: ms(time.Since(start)),
 	}
 	if v.Kind == bacnet.ValueNull && req.Priority != nil {
@@ -177,7 +177,7 @@ func Release(ctx context.Context, cfg *config.ReleaseConfig, objectArg string, l
 		return nil, WrapError(err)
 	}
 	return &types.WriteResult{
-		Target: TargetText(target), ObjectRef: objRef(object), PropertyRef: propRef(ref),
+		Target: s.TargetText(target), ObjectRef: objRef(object), PropertyRef: propRef(ref),
 		Value: ValueOf(object.Type, prop, bacnet.NullValue()), Priority: &priority, Status: StatusRelinquished, RTTMS: ms(time.Since(start)),
 	}, nil
 }
@@ -250,7 +250,7 @@ func WriteMultiple(ctx context.Context, cfg *config.WriteConfig, args []string, 
 	if err != nil {
 		return nil, err
 	}
-	res := &types.WriteMultipleResult{Target: TargetText(target), Service: "write-property-multiple", Count: len(reqs)}
+	res := &types.WriteMultipleResult{Target: s.TargetText(target), Service: "write-property-multiple", Count: len(reqs)}
 	specs := make([]service.WriteAccessSpecification, 0, len(reqs))
 	for i := range reqs {
 		req := &reqs[i]

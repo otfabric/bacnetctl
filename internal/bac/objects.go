@@ -42,7 +42,7 @@ func Objects(ctx context.Context, cfg *config.ObjectsConfig, logw io.Writer) (*t
 	if err != nil {
 		return nil, WrapError(err)
 	}
-	res := &types.ObjectsResult{Target: TargetText(target), Device: ObjectName(device), Total: len(list), Values: cfg.Values, Objects: []types.ObjectRow{}}
+	res := &types.ObjectsResult{Target: s.TargetText(target), Device: ObjectName(device), Total: len(list), Values: cfg.Values, Objects: []types.ObjectRow{}}
 
 	wanted := map[bacnet.ObjectType]bool{}
 	for _, t := range only {

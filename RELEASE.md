@@ -1,5 +1,38 @@
 # bacnetctl Releases
 
+## v0.12.0
+
+**Date:** 2026-12-01
+**Previous release:** v0.11.1
+
+Adds BACnet Secure Connect (BACnet/SC): every client command and `server run` can run as a node of a hub function, and the new `sc` commands make a Device UUID, describe a hub connection and run a hub function. Without `--sc-hub` nothing changes: the commands speak BACnet/IP as before, and the exit codes and the JSON output of v0.11.1 are unchanged.
+
+### Added
+
+- **BACnet/SC transport** on every command that talks to a network, and on `server run` (README, "BACnet/SC"): `--sc-hub wss://host:port/path` connects bacnetctl as a node to that hub function (go-bacnet's `sc.Node` with the WebSocket transport `go-bacnet/scws`), and the command runs over BACnet/SC instead of a UDP socket. `--sc-failover-hub` names the failover hub function, `--sc-connect-wait` bounds the wait for the hub connection (10000 ms by default; a command stops waiting once every hub function has failed). The credentials are `--tls-cert`, `--tls-key` and `--tls-ca` (PEM files; TLS 1.3, mutual authentication, a peer's certificate signed directly by a CA certificate, AB.7.4) and the required `--sc-uuid`, each with its environment variable (`BACNETCTL_SC_HUB`, `BACNETCTL_SC_FAILOVER_HUB`, `BACNETCTL_SC_CONNECT_WAIT`, `BACNETCTL_TLS_CERT`, `BACNETCTL_TLS_KEY`, `BACNETCTL_TLS_CA`, `BACNETCTL_SC_UUID`). The key file is read, never printed or logged. With `--sc-hub`, `--bbmd` and `--interface` (for `server run` also `--listen`, `--port` and `--bbmd`) are refused, `bbmd bdt` and `bbmd fdt` are refused, and `--local-port` is ignored.
+- **VMAC addresses, `vmac:HEX`, in arguments and in results.** Over BACnet/SC a node is addressed by its VMAC, written `vmac:` and twelve hex digits: `--device vmac:024f738fb4b3`, `--target vmac:…`. The address fields of the results carry the same text over BACnet/SC: `target`, `address` (`discover`, `whohas`, the listening record of `server run`), `from` (`events`), `router` (`router list`) and the `target.address` of a `policy_denied` error (docs/json-output.md). A script that parses these fields as `host:port` must accept `vmac:…` when it uses `--sc-hub`. The listening record of `server run` adds `hub`, the URI of the hub function, over BACnet/SC.
+- **`sc uuid`**: a new random Device UUID (version 4) for `--sc-uuid`.
+- **`sc connect`**: connects to the hub function, prints what the connection says about it and disconnects: the hub URI, primary or failover, the node's VMAC, and the hub's VMAC, Device UUID, address, certificate (subject, issuer, expiry, SHA-256) and the capabilities of the Hello header option of its Connect-Accept (`hello`, `identity_relay`; Addendum 135-2020cp).
+- **`sc hub run`**: runs go-bacnet's hub function (`sc.Hub`) on `--listen` (`BACNETCTL_SC_LISTEN`; loopback and a free port by default) until Ctrl-C, SIGTERM or `--duration`, admitting every node whose certificate `--tls-ca` signed. A stream of records (JSON Lines with `--format json`): the listening record (address, VMAC, Device UUID), then every connection admitted, refused or closed, every NAK, malformed message and limit, with the node's VMAC, Device UUID, address, certificate and Hello capabilities.
+- **Three transport codes** (exit `4`, docs/exitcodes.md): `sc_connect_failed` (the hub cannot be reached, does not answer within the connect wait, or closes the connection without a reason), `sc_peer_certificate` (bacnetctl refused the hub's certificate, or the connection was not TLS 1.3), `sc_refused` (the hub refused bacnetctl's certificate in the TLS handshake, or its Connect-Request with a BVLC-Result NAK).
+
+### Changed
+
+- Built on go-bacnet v0.19.0 (was v0.17.0) and go-bacnet/scws v0.3.0 (new dependency, with github.com/coder/websocket v1.8.15) (go-bacnet RELEASE.md, v0.18.0 and v0.19.0; scws/RELEASE.md, v0.3.0). The BACnet/IP client and server behave as before. In v0.19.0 the hub function answers with a Hello header option only a node whose Connect-Request carried one, which `sc hub run` inherits.
+
+### Limitations
+
+- bacnetctl's node sends no Hello header option. go-bacnet v0.19.0 has it as an option of the node (`sc.NodeConfig.SendHello`, off by default); bacnetctl does not expose it as a flag yet, so `sc connect` against a hub function of go-bacnet v0.19.0 shows `hello: false`.
+- Direct connections between BACnet/SC nodes are not supported: everything goes through the hub function.
+- BACnet/SC has been run only between go-bacnet's own node and hub function, on loopback; not against another BACnet/SC implementation or a physical device.
+
+### Tests
+
+- Unit tests (`internal/bac`, `cmd`, `internal/types`) with a CA and operational certificates made per test (`internal/sctest`): VMAC and Device UUID parsing, the flag checks, credential loading, the three transport codes (an untrusted hub, a node the hub refuses, nothing listening, a hub that says nothing, no hub at all), failover, `sc connect` against `sc hub run`, and `server run`, `device`, `discover`, the allow-list and `events` over BACnet/SC.
+- e2e (`make e2e`): the built binary as `sc hub run`, as `server run --sc-hub`, and as the client (`read`, `write`, `discover`, `sc connect`) on loopback.
+
+---
+
 ## v0.11.1
 
 **Date:** 2026-12-01

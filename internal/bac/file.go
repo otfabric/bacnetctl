@@ -109,7 +109,7 @@ func FileGet(ctx context.Context, cfg *config.FileGetConfig, objectArg string, s
 			fmt.Sprintf("the file is larger than --max-size (%d octets): nothing was written", cfg.MaxSize), err)
 	}
 	res := &types.FileResult{
-		Target: TargetText(target), Direction: DirectionDownload, ObjectRef: objRef(object), Length: len(data),
+		Target: s.TargetText(target), Direction: DirectionDownload, ObjectRef: objRef(object), Length: len(data),
 		SHA256: digest(data), Path: cfg.Output, DurationMS: ms(time.Since(start)),
 	}
 	if cfg.Output == Stdout {
@@ -167,7 +167,7 @@ func FilePut(ctx context.Context, cfg *config.FilePutConfig, objectArg string, l
 		return nil, e
 	}
 	return &types.FileResult{
-		Target: TargetText(target), Direction: DirectionUpload, ObjectRef: objRef(object), Length: len(data),
+		Target: s.TargetText(target), Direction: DirectionUpload, ObjectRef: objRef(object), Length: len(data),
 		SHA256: digest(data), Path: cfg.Input, Requests: len(outcomes), DurationMS: ms(time.Since(start)),
 	}, nil
 }

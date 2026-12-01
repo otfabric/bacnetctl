@@ -63,18 +63,18 @@ func TestParseAllowList(t *testing.T) {
 	if l != nil || err != nil {
 		t.Fatalf("no flags: %+v %v", l, err)
 	}
-	if l.options() != nil {
+	if l.options(false) != nil {
 		t.Fatal("no list: options")
 	}
 	l, err = parseAllowList(&config.SocketConfig{AllowConfirmed: []string{"read-property", "14"}, AllowNoUnconfirmed: true})
 	if err != nil || !slices.Equal(l.confirmed, []uint8{12, 14}) || l.unconfirmed == nil || len(l.unconfirmed) != 0 {
 		t.Fatalf("lists: %+v %v", l, err)
 	}
-	if n := len(l.options()); n != 3 {
+	if n := len(l.options(false)); n != 3 {
 		t.Fatalf("%d options, want observer and two lists", n)
 	}
 	l, err = parseAllowList(&config.SocketConfig{AllowUnconfirmed: []string{"who-is"}})
-	if err != nil || l.confirmed != nil || !slices.Equal(l.unconfirmed, []uint8{8}) || len(l.options()) != 2 {
+	if err != nil || l.confirmed != nil || !slices.Equal(l.unconfirmed, []uint8{8}) || len(l.options(false)) != 2 {
 		t.Fatalf("unconfirmed only: %+v %v", l, err)
 	}
 	l, err = parseAllowList(&config.SocketConfig{AllowNoConfirmed: true})
@@ -103,7 +103,7 @@ func TestRefusalOf(t *testing.T) {
 		fmt.Errorf("discover: %w", base),
 		errors.Join(uncomparable{[]int{1}}, fmt.Errorf("x: %w", base)),
 	} {
-		if r, ok := refusalOf(err); !ok || r != out {
+		if r, ok := refusalOf(err); !ok || r.OutboundRequest != out || r.sc {
 			t.Fatalf("%v: %+v %v", err, r, ok)
 		}
 	}

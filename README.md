@@ -20,7 +20,7 @@ It is built for commissioning and point-to-point checks, troubleshooting a devic
 
 **Quick links:** [Quick start](#quick-start) · [Features](#features) · [Install](#install) · [BACnet in two minutes](#bacnet-in-two-minutes) · [Addressing](#addressing-a-device) · [Commands](#common-commands) · [FAQ](#faq)
 
-> **Responsible use:** bacnetctl sends real BACnet requests, and BACnet/IP has no authentication: whoever can reach a device can read and command it. Only use it on devices and networks you own or are authorized to work on. `write` and `release` change what a plant does (a fan, a valve, a setpoint), `time sync` changes clocks, `file put` can deliver a configuration, and `reinitialize` and `comm-control` restart or silence a device. Know what an object controls before you write to it. `server run` answers whoever can reach it and, without `--read-only`, accepts their writes; with `--bbmd` it forwards broadcasts between subnets. Give it a device instance no real device on that network has, and keep it on loopback or a test network. See [SECURITY.md](SECURITY.md).
+> **Responsible use:** bacnetctl sends real BACnet requests, and BACnet/IP has no authentication: whoever can reach a device can read and command it. Only use it on devices and networks you own or are authorized to work on. `write` and `release` change what a plant does (a fan, a valve, a setpoint), `time sync` changes clocks, `file put` can deliver a configuration, and `reinitialize` and `comm-control` restart or silence a device. Know what an object controls before you write to it. `server run` answers whoever can reach it and, without `--read-only`, accepts their writes; with `--bbmd` it forwards broadcasts between subnets. `sc hub run` admits every BACnet/SC node whose certificate its CA signed. Give it a device instance no real device on that network has, and keep it on loopback or a test network. See [SECURITY.md](SECURITY.md).
 
 ## Install
 
@@ -145,6 +145,7 @@ An object is written **type:instance** (`analog-input:1`, or short `ai:1`), a pr
   - [General CLI usage](#general-cli-usage)
   - [Addressing a device](#addressing-a-device)
   - [Allow-list](#allow-list)
+  - [BACnet/SC](#bacnetsc)
   - [Common commands](#common-commands)
   - [Serve a simulated device](#serve-a-simulated-device)
 - [Environment variable configuration](#environment-variable-configuration)
@@ -177,6 +178,7 @@ An object is written **type:instance** (`analog-input:1`, or short `ai:1`), a pr
 | Time             | TimeSynchronization and UTCTimeSynchronization, to one device or broadcast.                                               |
 | Routers and BBMDs | Who-Is-Router-To-Network; devices behind a router addressed with `--network` and `--mac`; the broadcast distribution table and foreign device table of a BBMD. |
 | Device management | ReinitializeDevice and DeviceCommunicationControl, behind an explicit `--yes-i-am-sure`, with an optional password that is never printed. |
+| BACnet/SC        | Every client command and `server run` also run over BACnet Secure Connect (Annex AB): `--sc-hub` connects bacnetctl as a node to a hub function, with TLS 1.3 and mutual authentication (`--tls-cert`, `--tls-key`, `--tls-ca`, `--sc-uuid`); devices are addressed by VMAC (`vmac:HEX`). `sc connect` shows what a hub announces, `sc hub run` runs a hub function for tests. |
 | Serve            | `server run` serves a simulated device with go-bacnet's server, from a JSON device file (the device fixtures of bacnet-interop are device files) or a built-in example: Who-Is, reads and writes, COV, alarms, trend logs, files, object creation and deletion, time synchronization, device management with an optional password, and optionally a BBMD on the same address. What clients change is printed as records. |
 | Decode           | Offline decoding of a BACnet/IP datagram from hex: BVLC, NPDU, APDU and the service with its parameters.                  |
 | Names            | Object types and properties by name, short form (`ai`, `pv`) or number; `types` and `properties` list them. Engineering units, event states and status flags by name. Character strings in UTF-8, UCS-2, UCS-4 and ISO 8859-1. |
@@ -218,6 +220,11 @@ bacnetctl
 ├── server
 │   ├── run              Serve a simulated device (go-bacnet server)
 │   └── example          Print the built-in example device as a device file
+├── sc
+│   ├── uuid             Make a Device UUID for --sc-uuid
+│   ├── connect          Connect to a BACnet/SC hub function and describe the connection
+│   └── hub
+│       └── run          Run a BACnet/SC hub function and print its connections
 ├── decode               Decode a captured BACnet/IP datagram (offline)
 ├── types                List the object types bacnetctl knows by name
 ├── properties           List the property identifiers bacnetctl knows by name
@@ -408,6 +415,49 @@ $ bacnetctl time sync --device 127.0.0.1:47809 --allow-no-unconfirmed-services -
   }
 }
 ```
+
+### BACnet/SC
+
+BACnet Secure Connect (Annex AB) carries BACnet over secure WebSockets instead of UDP: TLS 1.3 with mutual authentication, through a **hub function** that forwards the messages of the nodes connected to it. With `--sc-hub` every client command and `server run` run over BACnet/SC: bacnetctl is a node of that hub function, with go-bacnet's `sc` package and its WebSocket transport `scws`. Without `--sc-hub` nothing changes.
+
+| Flag | Environment | Meaning |
+|---|---|---|
+| `--sc-hub wss://host:port/path` | `BACNETCTL_SC_HUB` | The hub function to connect to; it switches the command to BACnet/SC |
+| `--sc-failover-hub` | `BACNETCTL_SC_FAILOVER_HUB` | The failover hub function, used while the primary cannot be reached |
+| `--tls-cert`, `--tls-key` | `BACNETCTL_TLS_CERT`, `BACNETCTL_TLS_KEY` | bacnetctl's operational certificate (PEM, the certificate first) and its private key. The key file is read, never printed or logged |
+| `--tls-ca` | `BACNETCTL_TLS_CA` | The CA certificates (PEM). A peer's certificate must be valid and signed **directly** by one of them (AB.7.4): an intermediate CA is not followed |
+| `--sc-uuid` | `BACNETCTL_SC_UUID` | bacnetctl's Device UUID, required. `bacnetctl sc uuid` makes one; keep it for this installation rather than making a new one every time |
+| `--sc-connect-wait` | `BACNETCTL_SC_CONNECT_WAIT` | How long to wait for the hub connection, in milliseconds (10000 by default) |
+
+**Addresses are VMACs.** Over BACnet/SC a node is addressed by its VMAC, six octets, written `vmac:` and twelve hex digits: `--device vmac:024f738fb4b3`, `--target vmac:…`. Results write addresses the same way: `target`, `address`, `from` and `router` hold `vmac:…` (docs/json-output.md). A device behind a router is still `--network` and `--mac`, with the router's VMAC as `--device`. `discover` finds the devices of the hub by broadcast, as on BACnet/IP. bacnetctl's own VMAC is random for each run.
+
+**What does not apply.** `--bbmd`, `--interface` and, for `server run`, `--listen` and `--port` are about the BACnet/IP socket: with `--sc-hub` they are refused (exit 3). `bbmd bdt` and `bbmd fdt` read BACnet/IP tables and are refused too. `--local-port` is ignored. Direct connections between nodes are not supported: everything goes through the hub function.
+
+**Hello.** `sc connect` and `sc hub run` show the capabilities the peer announced in the Hello header option of its Connect-Accept or Connect-Request (Addendum 135-2020cp, protocol revision 29): `hello` and `identity_relay`. A peer that predates revision 29 sends no Hello option. bacnetctl's node does not send one, and `sc hub run` answers with one only a node whose Connect-Request carried one.
+
+```console
+# A Device UUID, kept in the environment
+export BACNETCTL_SC_UUID=$(bacnetctl sc uuid)
+export BACNETCTL_TLS_CERT=node.pem BACNETCTL_TLS_KEY=node.key BACNETCTL_TLS_CA=ca.pem
+
+# Is the hub there, and what does it announce?
+bacnetctl sc connect --sc-hub wss://hub.example:4443/
+
+# Find the devices of the hub, and read one by its VMAC
+bacnetctl discover --sc-hub wss://hub.example:4443/
+bacnetctl read --sc-hub wss://hub.example:4443/ --device vmac:024f738fb4b3 ai:1 pv
+
+# No hub at hand: run one on loopback (the listening record names its address),
+# and serve the example device through it
+bacnetctl sc hub run --tls-cert hub.pem --tls-key hub.key --tls-ca ca.pem --sc-uuid $(bacnetctl sc uuid) --format json
+bacnetctl server run --sc-hub wss://127.0.0.1:PORT/ --tls-cert server.pem --tls-key server.key --sc-uuid $(bacnetctl sc uuid)
+```
+
+`sc hub run` runs go-bacnet's hub function (`sc.Hub`) on `--listen` (`BACNETCTL_SC_LISTEN`; by default loopback and a free port). It admits every node whose certificate is signed directly by `--tls-ca`, and prints a record for every connection admitted, refused or closed, every NAK, malformed message and limit, with the node's VMAC, Device UUID, address, certificate and capabilities. A TLS handshake that fails never reaches the hub function and gives no record. Its VMAC is random.
+
+**No hub connection** is exit code 4 with one of three codes (docs/exitcodes.md): `sc_peer_certificate` (bacnetctl refused the hub's certificate, or the connection was not TLS 1.3), `sc_refused` (the hub refused bacnetctl's certificate in the handshake, or its Connect-Request with a NAK), `sc_connect_failed` (the hub cannot be reached, does not answer, or closes the connection without a reason, as a hub function does when its admission decision refuses a node).
+
+**What it was tested with.** Only go-bacnet's own node and hub function, on loopback: the unit tests and the e2e suite run `sc hub run`, `server run --sc-hub` and the client commands against each other. bacnetctl's BACnet/SC has not been run against another BACnet/SC implementation or a physical device; go-bacnet's interoperability evidence for its `sc` package is in its INTEROP.md.
 
 ### Common Commands
 
@@ -882,6 +932,7 @@ bacnetctl server example > device.json
 | `--bbmd-address` | `BACNETCTL_SERVER_BBMD_ADDRESS` | The BBMD's own address (default: `--listen`, or the IPv4 address of `--interface`) |
 | `--no-foreign-devices` | `BACNETCTL_SERVER_NO_FOREIGN` | Refuse foreign device registrations |
 | `--duration` | `BACNETCTL_DURATION` | Stop after this many seconds (0 = until Ctrl-C or SIGTERM) |
+| `--sc-hub` and the BACnet/SC flags | `BACNETCTL_SC_HUB`, … | Serve the device as a node of that BACnet/SC hub function instead of on a UDP port: see [BACnet/SC](#bacnetsc). The listening record then gives the node's VMAC as `address`, and the hub's URI as `hub` |
 
 stdout gets a record when the device listens and one for every request that changes it: a write (with the value and priority; `allowed`, or `refused` with `--read-only`; an allowed write is handed to the object, which can still refuse the value), an object created or deleted, a ReinitializeDevice, a time synchronization. The start line and a summary go to stderr. Ctrl-C or SIGTERM ends the server normally with exit code 0. A device file that cannot be served is invalid input (exit 3, `invalid_config`; an unreadable file `input_file_open_failed`) and nothing is bound; a port in use is exit 4.
 
@@ -950,7 +1001,7 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_COUNT** | uint32 | **`monitor`**, **`events`**: stop after this many notifications (0 = until interrupted); **`trend`**: records to read | `--count` | 0 (trend: 20) |
 | **BACNETCTL_DEVICE** | string | Device address `host[:port]`; the router with `--network` and `--mac`; the BBMD for **`bbmd`** | `--device` | |
 | **BACNETCTL_DISCOVER_NETWORK** | string | **`discover`**, **`whohas`**: ask only this BACnet network, or `all` | `--network` | |
-| **BACNETCTL_DURATION** | uint32 | **`monitor`**, **`events`**, **`server run`**: stop after this many seconds (0 = until interrupted) | `--duration` | 0 |
+| **BACNETCTL_DURATION** | uint32 | **`monitor`**, **`events`**, **`server run`**, **`sc hub run`**: stop after this many seconds (0 = until interrupted) | `--duration` | 0 |
 | **BACNETCTL_EVENT_TIME** | string | **`ack`**: date and time stamp of the event, RFC 3339, year 1900-2154 | `--event-time` | read from the object |
 | **BACNETCTL_FILE_START** | uint32 | **`file put`**: position in the file object to write at | `--start` | 0 |
 | **BACNETCTL_FILTER** | string | **`types`**, **`properties`**: only names that contain this text | `--filter` | |
@@ -994,12 +1045,20 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_SERVER_PORT** | string | **`server run`**: UDP port (0 = a free port) | `--port` | from the device file, or 47808 |
 | **BACNETCTL_SERVER_READ_ONLY** | bool | **`server run`**: refuse every write and delete | `--read-only` | false |
 | **BACNETCTL_SERVER_VENDOR_ID** | string | **`server run`**: vendor identifier | `--vendor-id` | from the device file, or 999 |
+| **BACNETCTL_SC_CONNECT_WAIT** | uint32 | BACnet/SC: how long to wait for the hub connection, in ms (0 = 10000) | `--sc-connect-wait` | 10000 |
+| **BACNETCTL_SC_FAILOVER_HUB** | string | BACnet/SC: the failover hub function, `wss://…` | `--sc-failover-hub` | |
+| **BACNETCTL_SC_HUB** | string | BACnet/SC: connect to this hub function, `wss://host:port/path`, and run the command over BACnet/SC | `--sc-hub` | |
+| **BACNETCTL_SC_LISTEN** | string | **`sc hub run`**: TCP address to accept connections on, `host:port` | `--listen` | 127.0.0.1:0 |
+| **BACNETCTL_SC_UUID** | string | BACnet/SC: Device UUID of bacnetctl's node or hub function, 8-4-4-4-12 hex | `--sc-uuid` | |
 | **BACNETCTL_SEQUENCE** | string | **`ack`**: sequence number time stamp of the event | `--sequence` | read from the object |
 | **BACNETCTL_SOURCE** | string | **`ack`**: who acknowledges | `--source` | bacnetctl |
 | **BACNETCTL_START** | uint32 | **`trend`**: position of the first record | `--start` | 1 |
 | **BACNETCTL_STATE** | string | **`ack`**: event state that is acknowledged | `--state` | the state the object is in |
 | **BACNETCTL_TARGET** | string | **`discover`**, **`whohas`**, **`router list`**: ask this address instead of broadcasting | `--target` | |
 | **BACNETCTL_TIME** | string | **`time sync`**: now, or an RFC 3339 time, year 1900-2154 (also in UTC) | `--time` | now |
+| **BACNETCTL_TLS_CA** | string | BACnet/SC: CA certificates, a PEM file | `--tls-ca` | |
+| **BACNETCTL_TLS_CERT** | string | BACnet/SC: operational certificate, a PEM file | `--tls-cert` | |
+| **BACNETCTL_TLS_KEY** | string | BACnet/SC: private key of the operational certificate, a PEM file; read, never printed | `--tls-key` | |
 | **BACNETCTL_TIMEOUT** | uint32 | APDU timeout in ms (0 = 3000) | `--timeout` | 3000 |
 | **BACNETCTL_TYPE** | string | **`write`**: type of a value without prefix | `--type` | auto |
 | **BACNETCTL_TYPES** | string | **`objects`**: only list these object types | `--type` | |
@@ -1128,7 +1187,7 @@ If you use bacnetctl with a device it has trouble with, please [open an issue](h
 
 ### Does it support BACnet/SC, BACnet/IPv6 or MS/TP?
 
-No. bacnetctl speaks BACnet/IP over IPv4. MS/TP devices are reached through a BACnet router, like any device on another BACnet network. BACnet Secure Connect and BACnet/IPv6 are not supported.
+BACnet/SC: yes, as a node of a hub function (`--sc-hub`), and `sc hub run` runs a hub function; see [BACnet/SC](#bacnetsc). Direct connections between nodes are not supported, and it has been tested only against go-bacnet's own BACnet/SC. BACnet/IPv6 and MS/TP: no. MS/TP devices are reached through a BACnet router, like any device on another BACnet network.
 
 ### How do I use bacnetctl in scripts and CI?
 
@@ -1150,8 +1209,9 @@ bacnetctl/
 │   ├── format (stdout **text/json/table** via `Write`, streaming output via `StreamWriter`, table rendering)
 │   ├── runner (command wiring, formatted and streaming runs, fatal JSON/text rendering)
 │   ├── errs (typed CLI errors, stable codes, exit-code mapping)
-│   ├── bac (what the commands do: the BACnet/IP session, addressing, names, value parsing and rendering, the services, error classification, frame decoding; the device files and the server of `server run`)
+│   ├── bac (what the commands do: the BACnet/IP and BACnet/SC session, addressing, names, value parsing and rendering, the services, error classification, frame decoding; the device files and the server of `server run`)
 │   ├── bactest (the simulated BACnet/IP device of the tests; bactest/bacsim runs it stand-alone)
+│   ├── sctest (the certificates of the BACnet/SC tests: a CA and operational certificates)
 │   └── types (DTOs for JSON/text/table output)
 ├── docs/ (exit codes, JSON output contract)
 ├── Makefile (Build & test commands)

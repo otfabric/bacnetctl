@@ -96,7 +96,7 @@ func Alarms(ctx context.Context, cfg *config.AlarmsConfig, logw io.Writer) (*typ
 	if err != nil {
 		return nil, err
 	}
-	res := &types.AlarmsResult{Target: TargetText(target), Service: ServiceGetEventInformation, Alarms: []types.Alarm{}}
+	res := &types.AlarmsResult{Target: s.TargetText(target), Service: ServiceGetEventInformation, Alarms: []types.Alarm{}}
 	var req service.GetEventInformationRequest
 	for page := range maxEventPages {
 		ack, err := s.GetEventInformation(ctx, target, req)
@@ -279,7 +279,7 @@ func Ack(ctx context.Context, cfg *config.AckConfig, object string, logw io.Writ
 		return nil, WrapError(err)
 	}
 	return &types.AckResult{
-		Target: TargetText(target), ObjectRef: objRef(req.Object), State: eventStateName(*req.State), StateID: *req.State,
+		Target: s.TargetText(target), ObjectRef: objRef(req.Object), State: eventStateName(*req.State), StateID: *req.State,
 		TimeStamp: TimeStampText(*req.Stamp), Source: cfg.Source, Status: StatusAcknowledged, RTTMS: ms(time.Since(start)),
 	}, nil
 }
@@ -300,6 +300,9 @@ func Events(ctx context.Context, cfg *config.EventsConfig, logw io.Writer, emit 
 	stream := s.OpenEventStream(covBuffer)
 	defer stream.Close()
 	summary.Target = "UDP port " + strconv.Itoa(int(s.LocalEndpoint().Addr.Port()))
+	if s.SC() {
+		summary.Target = "BACnet/SC node " + s.Addr(s.LocalEndpoint())
+	}
 	if logw != nil {
 		_, _ = fmt.Fprintf(logw, "listening for event notifications on %s\n", summary.Target)
 	}
@@ -317,7 +320,7 @@ func Events(ctx context.Context, cfg *config.EventsConfig, logw io.Writer, emit 
 			if !ok || ev.Closed {
 				return summary, nil
 			}
-			if err := emit(eventRecord(ev.Delivery.Notification, ev.Delivery.Origin.String(), ev.Delivery.Confirmed, ev.Gap)); err != nil {
+			if err := emit(eventRecord(ev.Delivery.Notification, s.Addr(ev.Delivery.Origin), ev.Delivery.Confirmed, ev.Gap)); err != nil {
 				return summary, errs.Output(errs.CodeOutputWriteFailed, err)
 			}
 			summary.Received++

@@ -50,7 +50,7 @@ func DeviceInfo(ctx context.Context, cfg *config.DeviceConfig, logw io.Writer) (
 	if err != nil {
 		return nil, WrapError(err)
 	}
-	res := &types.DeviceResult{Target: TargetText(target), ObjectRef: objRef(device)}
+	res := &types.DeviceResult{Target: s.TargetText(target), ObjectRef: objRef(device)}
 	for _, p := range results[0].Properties {
 		if p.Err == nil {
 			setDeviceField(res, p)

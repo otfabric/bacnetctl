@@ -24,6 +24,15 @@ const (
 	CodeForeignDeviceFailed = "foreign_device_registration_failed"
 	// The socket was closed while a request was pending.
 	CodeConnectionLost = "connection_lost"
+	// BACnet/SC: no hub connection within the connect wait (the hub cannot be reached,
+	// or does not answer the Connect-Request).
+	CodeSCConnectFailed = "sc_connect_failed"
+	// BACnet/SC: the peer's operational certificate was refused (AB.7.4: not valid now,
+	// not signed directly by a configured CA certificate), or the connection is not TLS 1.3.
+	CodeSCPeerCertificate = "sc_peer_certificate"
+	// BACnet/SC: the hub refused bacnetctl's node (its certificate in the TLS handshake,
+	// a BVLC-Result NAK of the Connect-Request, or its admission decision).
+	CodeSCRefused = "sc_refused"
 
 	// The device did not answer a request in time.
 	CodeRequestTimeout = "request_timeout"

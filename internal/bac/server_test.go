@@ -222,7 +222,7 @@ func TestServeBBMD(t *testing.T) {
 	if len(bdt) != 2 || bdt[0].Endpoint != s.target.Endpoint || bdt[1].Endpoint.String() != "10.0.0.1:47808" {
 		t.Errorf("BDT: %+v", bdt)
 	}
-	if notes := serverNotes(ServerRequest{BBMD: true, BDT: bdt[1:]}, "x", true); notes != ", BBMD with 1 peer, password required for device management, read-only" {
+	if notes := serverNotes(ServerRequest{BBMD: true, BDT: bdt[1:]}, "x", true, ""); notes != ", BBMD with 1 peer, password required for device management, read-only" {
 		t.Errorf("notes: %q", notes)
 	}
 }

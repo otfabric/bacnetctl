@@ -278,12 +278,17 @@ func readAllowFile(path string) (*allowList, error) {
 }
 
 // options are the client options of the allow-list, with an observer that records the
-// refusals for the error of the command.
-func (l *allowList) options() []client.Option {
+// refusals for the error of the command. overSC says that the client runs over BACnet/SC,
+// where a refusal names its destination as a VMAC.
+func (l *allowList) options(overSC bool) []client.Option {
 	if l == nil {
 		return nil
 	}
-	opts := []client.Option{client.WithObserver(observeRefusal)}
+	observe := observeRefusal
+	if overSC {
+		observe = observeRefusalSC
+	}
+	opts := []client.Option{client.WithObserver(observe)}
 	if l.confirmed != nil {
 		opts = append(opts, client.WithAllowedConfirmedServices(l.confirmed...))
 	}
@@ -298,29 +303,40 @@ func (l *allowList) options() []client.Option {
 // returns the error, so that WrapError finds it. At most maxRefusals are kept.
 var refusals struct {
 	mu sync.Mutex
-	m  map[error]client.OutboundRequest
+	m  map[error]refusal
+}
+
+// refusal is a request the allow-list refused, and whether it was to go over BACnet/SC.
+type refusal struct {
+	client.OutboundRequest
+	sc bool
 }
 
 const maxRefusals = 64
 
-// observeRefusal records a FactSendRefused.
-func observeRefusal(f client.Fact) {
+// observeRefusal records a FactSendRefused of a client over BACnet/IP.
+func observeRefusal(f client.Fact) { recordRefusal(f, false) }
+
+// observeRefusalSC records a FactSendRefused of a client over BACnet/SC.
+func observeRefusalSC(f client.Fact) { recordRefusal(f, true) }
+
+func recordRefusal(f client.Fact, overSC bool) {
 	if f.Kind != client.FactSendRefused || f.Err == nil {
 		return
 	}
 	refusals.mu.Lock()
 	defer refusals.mu.Unlock()
 	if refusals.m == nil || len(refusals.m) >= maxRefusals {
-		refusals.m = map[error]client.OutboundRequest{}
+		refusals.m = map[error]refusal{}
 	}
-	refusals.m[f.Err] = f.Outbound
+	refusals.m[f.Err] = refusal{OutboundRequest: f.Outbound, sc: overSC}
 }
 
 // refusalOf returns the request of a refusal err wraps.
-func refusalOf(err error) (client.OutboundRequest, bool) {
+func refusalOf(err error) (refusal, bool) {
 	refusals.mu.Lock()
 	defer refusals.mu.Unlock()
-	var found client.OutboundRequest
+	var found refusal
 	var ok bool
 	var walk func(error)
 	walk = func(e error) {
@@ -354,7 +370,7 @@ func policyDenied(err error) *errs.Error {
 	t := &errs.PolicyTarget{Broadcast: r.Broadcast}
 	to := ""
 	if r.Destination.IsValid() {
-		t.Address = r.Destination.String()
+		t.Address = addrText(r.Destination, r.sc)
 		to = " to " + t.Address
 	}
 	if s := r.Address.Scope(); s == bacnet.AddressRemoteStation || s == bacnet.AddressRemoteBroadcast {
