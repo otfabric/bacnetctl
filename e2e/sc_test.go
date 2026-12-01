@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+
+//go:build e2e
+
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/otfabric/bacnetctl/internal/sctest"
+)
+
+// background runs the bacnetctl binary until the test ends, and returns its stdout as
+// JSON records.
+func background(t *testing.T, args ...string) (<-chan map[string]any, *bytes.Buffer) {
+	t.Helper()
+	bin := os.Getenv("BACNETCTL_E2E_BIN")
+	if bin == "" {
+		t.Fatal("BACNETCTL_E2E_BIN is not set; run make e2e")
+	}
+	cmd := exec.Command(bin, args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	lines := make(chan map[string]any, 64)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			var m map[string]any
+			if json.Unmarshal(sc.Bytes(), &m) == nil {
+				lines <- m
+			}
+		}
+		close(lines)
+	}()
+	return lines, &stderr
+}
+
+func nextRecord(t *testing.T, lines <-chan map[string]any, stderr *bytes.Buffer) map[string]any {
+	t.Helper()
+	select {
+	case m, ok := <-lines:
+		if !ok {
+			t.Fatalf("stdout ended\n%s", stderr.String())
+		}
+		return m
+	case <-time.After(30 * time.Second):
+		t.Fatalf("no record\n%s", stderr.String())
+	}
+	return nil
+}
+
+// The built binary over BACnet/SC on loopback: a hub function (sc hub run), the simulated
+// device as a node of it (server run --sc-hub), and the client commands as another node.
+func TestBACnetSC(t *testing.T) {
+	dir := t.TempDir()
+	pki, err := sctest.New(dir, "e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := func(name, uuid string) []string {
+		f, err := pki.Valid(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []string{"--tls-cert", f.Cert, "--tls-key", f.Key, "--tls-ca", pki.CA, "--sc-uuid", uuid}
+	}
+
+	hubLines, hubErr := background(t, append([]string{"sc", "hub", "run", "--format", "json"},
+		creds("hub", "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f")...)...)
+	listening := nextRecord(t, hubLines, hubErr)
+	addr, _ := listening["address"].(string)
+	if listening["event"] != "listening" || !strings.HasPrefix(addr, "127.0.0.1:") {
+		t.Fatalf("hub listening record: %v", listening)
+	}
+	hub := "wss://" + addr + "/"
+
+	srvLines, srvErr := background(t, append([]string{"server", "run", "--format", "json", "--sc-hub", hub},
+		creds("server", "3c2b1a09-8765-4321-8fed-cba987654321")...)...)
+	served := nextRecord(t, srvLines, srvErr)
+	vmac, _ := served["address"].(string)
+	if served["event"] != "listening" || !strings.HasPrefix(vmac, "vmac:") || served["hub"] != hub {
+		t.Fatalf("server listening record: %v", served)
+	}
+
+	node := append([]string{"--sc-hub", hub}, creds("node", "6f1c2d3e-4f50-4172-8394-a5b6c7d8e9fa")...)
+	if out := want(t, 0, append([]string{"read", "--device", vmac, "av:1", "pv"}, node...)...); strings.TrimSpace(out) != "21" {
+		t.Errorf("read: %q", out)
+	}
+	var read struct{ Target string }
+	decodeJSON(t, want(t, 0, append([]string{"read", "--device", vmac, "av:1", "pv", "--format", "json"}, node...)...), &read)
+	if read.Target != vmac {
+		t.Errorf("read target %q, want %q", read.Target, vmac)
+	}
+	want(t, 0, append([]string{"write", "--device", vmac, "bv:1", "pv", "active"}, node...)...)
+	if rec := nextRecord(t, srvLines, srvErr); rec["event"] != "write" || rec["object"] != "binary-value:1" {
+		t.Errorf("write record: %v", rec)
+	}
+	var found struct {
+		Count   int
+		Devices []struct{ Address string }
+	}
+	decodeJSON(t, want(t, 0, append([]string{"discover", "--wait", "1000", "--format", "json"}, node...)...), &found)
+	if found.Count != 1 || found.Devices[0].Address != vmac {
+		t.Errorf("discover: %+v", found)
+	}
+	var conn struct {
+		Hub  string
+		Peer struct {
+			DeviceUUID   string `json:"device_uuid"`
+			Capabilities struct{ Hello bool }
+		}
+	}
+	decodeJSON(t, want(t, 0, append([]string{"sc", "connect", "--format", "json"}, node...)...), &conn)
+	if conn.Hub != hub || conn.Peer.DeviceUUID != "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f" {
+		t.Errorf("sc connect: %+v", conn)
+	}
+
+	// The hub function reported every node it admitted.
+	admitted := 0
+	deadline := time.After(10 * time.Second)
+	for admitted < 6 {
+		select {
+		case m, ok := <-hubLines:
+			if !ok {
+				t.Fatalf("hub stdout ended\n%s", hubErr.String())
+			}
+			if m["event"] == "admitted" {
+				admitted++
+			}
+		case <-deadline:
+			t.Fatalf("%d admitted records, want 6 (server, read twice, write, discover, connect)", admitted)
+		}
+	}
+}

@@ -117,7 +117,7 @@ func Create(ctx context.Context, cfg *config.CreateConfig, object string, initia
 	if err != nil {
 		return nil, WrapError(err)
 	}
-	return &types.ObjectChangeResult{Target: TargetText(target), ObjectRef: objRef(ack.Object), Status: StatusCreated, RTTMS: ms(time.Since(start))}, nil
+	return &types.ObjectChangeResult{Target: s.TargetText(target), ObjectRef: objRef(ack.Object), Status: StatusCreated, RTTMS: ms(time.Since(start))}, nil
 }
 
 // CheckDelete validates the configuration of `delete`.
@@ -156,5 +156,5 @@ func Delete(ctx context.Context, cfg *config.DeleteConfig, object string, logw i
 	if err := s.DeleteObject(ctx, target, service.DeleteObjectRequest{Object: id}); err != nil {
 		return nil, WrapError(err)
 	}
-	return &types.ObjectChangeResult{Target: TargetText(target), ObjectRef: objRef(id), Status: StatusDeleted, RTTMS: ms(time.Since(start))}, nil
+	return &types.ObjectChangeResult{Target: s.TargetText(target), ObjectRef: objRef(id), Status: StatusDeleted, RTTMS: ms(time.Since(start))}, nil
 }

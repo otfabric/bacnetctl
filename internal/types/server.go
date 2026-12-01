@@ -31,8 +31,12 @@ type ServerRecord struct {
 	Timestamp string `json:"timestamp"`
 	// Event is "listening", "write", "create", "delete", "reinitialize" or "time-sync".
 	Event string `json:"event"`
-	// Address is the BACnet/IP address the server is bound to (listening).
+	// Address is the BACnet/IP address the server is bound to, or over BACnet/SC the VMAC
+	// of its node, vmac:HEX (listening).
 	Address string `json:"address,omitempty"`
+	// Hub is the URI of the hub function the node is connected to, over BACnet/SC
+	// (listening).
+	Hub string `json:"hub,omitempty"`
 	// Name is the name of the device (listening).
 	Name string `json:"name,omitempty"`
 	// Objects is the number of objects the device serves, the Device object included
@@ -76,7 +80,11 @@ func (r *ServerRecord) detail() string {
 		if r.Objects != nil {
 			n = *r.Objects
 		}
-		parts = append(parts, strconv.Quote(r.Name), "on "+r.Address, plural(n, "object", "objects"))
+		parts = append(parts, strconv.Quote(r.Name), "on "+r.Address)
+		if r.Hub != "" {
+			parts = append(parts, "through "+TerminalSafe(r.Hub))
+		}
+		parts = append(parts, plural(n, "object", "objects"))
 	case ServerWrite:
 		if r.PropertyRef != nil && r.Value != nil {
 			parts = append(parts, r.Label()+"="+r.Value.String())

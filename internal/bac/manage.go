@@ -120,7 +120,7 @@ func Reinitialize(ctx context.Context, cfg *config.ManageConfig, state, password
 	if err != nil {
 		return nil, WrapError(err)
 	}
-	return &types.ManageResult{Target: TargetText(target), Request: RequestReinitialize, State: name, Status: StatusAcknowledged, RTTMS: ms(time.Since(start))}, nil
+	return &types.ManageResult{Target: s.TargetText(target), Request: RequestReinitialize, State: name, Status: StatusAcknowledged, RTTMS: ms(time.Since(start))}, nil
 }
 
 // CheckCommControl validates the configuration of `comm-control`.
@@ -148,7 +148,7 @@ func CommControl(ctx context.Context, cfg *config.CommControlConfig, state, pass
 	}
 	defer func() { _ = s.Close() }()
 	req := service.DeviceCommunicationControlRequest{EnableDisable: commStates[name], Password: passwordOf(password)}
-	res := &types.ManageResult{Target: TargetText(target), Request: RequestCommControl, State: name, Status: StatusAcknowledged}
+	res := &types.ManageResult{Target: s.TargetText(target), Request: RequestCommControl, State: name, Status: StatusAcknowledged}
 	if cfg.Duration != 0 {
 		d := cfg.Duration
 		req.TimeDuration, res.DurationMinutes = &d, &d

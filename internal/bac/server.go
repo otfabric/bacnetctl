@@ -112,7 +112,32 @@ func ParseServer(cfg *config.ServerRunConfig, password string) (ServerRequest, e
 	if err := parseBBMD(cfg, &req); err != nil {
 		return req, err
 	}
+	if err := checkServerSC(cfg); err != nil {
+		return req, err
+	}
 	return req, nil
+}
+
+// checkServerSC checks the BACnet/SC settings of `server run`: over BACnet/SC the device
+// is a node of the hub function, and the flags of the BACnet/IP socket have no meaning.
+func checkServerSC(cfg *config.ServerRunConfig) error {
+	if err := CheckSCNode(&cfg.SCConfig); err != nil || !SCOn(&cfg.SCConfig) {
+		return err
+	}
+	for _, f := range []struct {
+		set  bool
+		flag string
+	}{
+		{strings.TrimSpace(cfg.Listen) != "", "--listen"},
+		{strings.TrimSpace(cfg.Port) != "", "--port"},
+		{cfg.Interface != "", "--interface"},
+		{cfg.BBMD, "--bbmd"},
+	} {
+		if f.set {
+			return fmt.Errorf("%s is about the BACnet/IP socket: it cannot be used with --sc-hub, where the device is a node of the hub function", f.flag)
+		}
+	}
+	return nil
 }
 
 // applyOverrides applies --instance, --name and --vendor-id to the device file.
@@ -369,12 +394,12 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 	devID := bacnet.ObjectIdentifier{Type: bacnet.ObjectTypeDevice, Instance: req.File.DeviceInstance}
 	summary.Device = ObjectName(devID)
 
-	tr, err := bip.ListenUDP(bip.UDPConfig{Port: int(req.Port), LocalAddr: netip.AddrPortFrom(req.Listen, req.Port).String(), Interface: cfg.Interface})
+	tr, hub, err := serverTransport(ctx, cfg, req, logw)
 	if err != nil {
-		return summary, bindError(req.Port, err)
+		return summary, err
 	}
 	local := tr.Local()
-	summary.Address = local.String()
+	summary.Address = addrText(local, hub != "")
 
 	opts := []server.Option{
 		server.WithTransport(tr),
@@ -409,7 +434,7 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 	start := time.Now()
 	defer func() { summary.Duration = ms(time.Since(start)) }()
 	if logw != nil {
-		_, _ = fmt.Fprintf(logw, "serving %s %q from %s on %s%s (Ctrl-C to stop)\n", summary.Device, req.File.DeviceName, req.Source, local, serverNotes(req, password, cfg.ReadOnly))
+		_, _ = fmt.Fprintf(logw, "serving %s %q from %s on %s%s (Ctrl-C to stop)\n", summary.Device, req.File.DeviceName, req.Source, summary.Address, serverNotes(req, password, cfg.ReadOnly, hub))
 	}
 	out := func(r *types.ServerRecord) error {
 		r.Timestamp = Now()
@@ -421,7 +446,7 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 	}
 	o := objRef(devID)
 	n := len(dev.ObjectIdentifiers())
-	if err := out(&types.ServerRecord{Event: types.ServerListening, Address: local.String(), Name: req.File.DeviceName, Objects: &n, ObjectRef: &o}); err != nil {
+	if err := out(&types.ServerRecord{Event: types.ServerListening, Address: summary.Address, Hub: hub, Name: req.File.DeviceName, Objects: &n, ObjectRef: &o}); err != nil {
 		return summary, err
 	}
 	if err := s.IAm(); err != nil && cfg.Debug && logw != nil {
@@ -442,6 +467,27 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 			}
 		}
 	}
+}
+
+// serverTransport opens what the device is served on: a BACnet/IP socket, or over
+// BACnet/SC a node connected to the hub function, whose URI it returns.
+func serverTransport(ctx context.Context, cfg *config.ServerRunConfig, req ServerRequest, logw io.Writer) (bip.Transport, string, error) {
+	if !SCOn(&cfg.SCConfig) {
+		tr, err := bip.ListenUDP(bip.UDPConfig{Port: int(req.Port), LocalAddr: netip.AddrPortFrom(req.Listen, req.Port).String(), Interface: cfg.Interface})
+		if err != nil {
+			return nil, "", bindError(req.Port, err)
+		}
+		return tr, "", nil
+	}
+	var debugw io.Writer
+	if cfg.Debug {
+		debugw = logw
+	}
+	node, hub, err := OpenNode(ctx, &cfg.SCConfig, debugw)
+	if err != nil {
+		return nil, "", err
+	}
+	return node, hub.URI, nil
 }
 
 // drain stops the server and prints the records that are still queued.
@@ -487,8 +533,11 @@ func newBBMD(req ServerRequest, local bip.Endpoint, noForeign bool) (*bbmd.BBMD,
 
 // serverNotes is what the start line on stderr says about the configuration. The password
 // itself is never printed.
-func serverNotes(req ServerRequest, password string, readOnly bool) string {
+func serverNotes(req ServerRequest, password string, readOnly bool, hub string) string {
 	var notes []string
+	if hub != "" {
+		notes = append(notes, "BACnet/SC through the hub at "+hub)
+	}
 	if req.BBMD {
 		notes = append(notes, fmt.Sprintf("BBMD with %s", plural(len(req.BDT), "peer", "peers")))
 	}

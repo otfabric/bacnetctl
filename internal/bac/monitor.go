@@ -155,7 +155,7 @@ func Monitor(ctx context.Context, cfg *config.MonitorConfig, args []string, logw
 			return summary, err
 		}
 	}
-	summary.Target = TargetText(target)
+	summary.Target = s.TargetText(target)
 	start := time.Now()
 	defer func() { summary.Duration = ms(time.Since(start)) }()
 	if cfg.Poll > 0 {

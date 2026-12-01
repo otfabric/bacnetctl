@@ -83,7 +83,7 @@ func TimeSync(ctx context.Context, cfg *config.TimeSyncConfig, logw io.Writer) (
 		if target, err = s.Target(ctx, &cfg.ConnConfig); err != nil {
 			return nil, err
 		}
-		res.Target = TargetText(target)
+		res.Target = s.TargetText(target)
 	}
 	send := s.TimeSynchronization
 	if cfg.UTC {
@@ -104,7 +104,7 @@ func CheckRouterList(cfg *config.RouterListConfig) error {
 		return fmt.Errorf("--network must be 1-65534, or 0 for all networks")
 	}
 	if cfg.Target != "" {
-		if _, err := config.ParseHostPort(cfg.Target); err != nil {
+		if err := checkAddress(cfg.Target, SCOn(&cfg.SCConfig)); err != nil {
 			return fmt.Errorf("--target: %w", err)
 		}
 	}
@@ -121,7 +121,7 @@ func (s *Session) routes(via *bip.Endpoint) []types.Router {
 		if via != nil && !r.NextHop.Equal(*via) {
 			continue
 		}
-		out = append(out, types.Router{Network: r.Network, Router: r.NextHop.String(), State: nameAt(routeStates, uint32(r.State))})
+		out = append(out, types.Router{Network: r.Network, Router: s.Addr(r.NextHop), State: nameAt(routeStates, uint32(r.State))})
 	}
 	return out
 }
@@ -143,11 +143,11 @@ func RouterList(ctx context.Context, cfg *config.RouterListConfig, logw io.Write
 	var first func() bool
 	var via *bip.Endpoint
 	if cfg.Target != "" {
-		ep, err := ResolveEndpoint(ctx, cfg.Target)
+		ep, err := s.Resolve(ctx, cfg.Target)
 		if err != nil {
 			return nil, err
 		}
-		res.Mode, res.Target = ModeUnicast, ep.String()
+		res.Mode, res.Target = ModeUnicast, s.Addr(ep)
 		if err := s.WhoIsRouterToNetworkAt(ctx, ep, false, network); err != nil {
 			return nil, WrapError(err)
 		}
@@ -177,6 +177,9 @@ const (
 func CheckBBMDTable(cfg *config.BBMDTableConfig) error {
 	if err := CheckSocket(&cfg.SocketConfig); err != nil {
 		return err
+	}
+	if SCOn(&cfg.SCConfig) {
+		return fmt.Errorf("a BBMD is a BACnet/IP device: its tables cannot be read over BACnet/SC (--sc-hub)")
 	}
 	if strings.TrimSpace(cfg.Device) == "" {
 		return fmt.Errorf("no BBMD given: set --device host[:port] (or BACNETCTL_DEVICE)")

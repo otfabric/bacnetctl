@@ -28,6 +28,15 @@ We will acknowledge your report within 48 hours and aim to provide a fix or miti
 
 BACnet/IP carries no authentication and no encryption: anyone who can reach a device on UDP port 47808 can read it, write to it and restart it, and anyone on the path can read or alter the traffic. `bacnetctl` does not change that, and does not implement BACnet Secure Connect (BACnet/SC).
 
+### BACnet/SC
+
+With `--sc-hub` bacnetctl runs over BACnet Secure Connect: TLS 1.3 with mutual authentication through a hub function (go-bacnet's `sc` and `scws`). What it protects depends on the credentials:
+
+- **The private key** (`--tls-key`) is read from its file and never printed, logged or put in an error message. Keep the file readable by its owner only
+- **`--tls-ca`** decides whom bacnetctl trusts: a peer whose certificate is signed directly by one of those CA certificates is accepted. Use the CA of the site, not a shared or test CA
+- **`sc hub run`** admits every node whose certificate its CA signed, and forwards their messages to every other node. It is for tests: keep it on loopback (its default) or a test network, with a test CA
+- A peer's address, certificate subject and other text it sends are printed as they arrive in JSON, and with control characters escaped in text and table output
+
 - **Use it only on devices and networks you own or are authorized to work on**
 - **Keep building automation traffic on isolated, trusted networks**; never expose UDP port 47808 to the Internet
 - A device has no way to tell bacnetctl from its own management system: what you send is carried out

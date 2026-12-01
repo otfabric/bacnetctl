@@ -64,7 +64,7 @@ func Trend(ctx context.Context, cfg *config.TrendConfig, objectArg string, logw 
 	if err != nil {
 		return nil, errs.InvalidInput(errs.CodeInvalidInput, err.Error(), err)
 	}
-	res := &types.TrendResult{Target: TargetText(target), ObjectRef: objRef(object), Start: cfg.Start, Records: []types.LogRecord{}}
+	res := &types.TrendResult{Target: s.TargetText(target), ObjectRef: objRef(object), Start: cfg.Start, Records: []types.LogRecord{}}
 	req := service.ReadRangeRequest{
 		Object: object, Property: bacnet.PropertyReference{Identifier: bacnet.PropertyLogBuffer},
 		By: service.ReadRangeByPosition, ReferenceIndex: cfg.Start, Count: count,

@@ -43,6 +43,7 @@ const (
 	groupNetwork = "network"
 	groupManage  = "manage"
 	groupServe   = "serve"
+	groupSC      = "sc"
 	groupTools   = "tools"
 )
 
@@ -62,6 +63,10 @@ behind a BACnet router (on MS/TP, for example) is addressed with the router as -
 plus --network and --mac. Objects are written type:instance, as in analog-input:1 or
 ai:1; properties by name, as in present-value.
 
+Every client command and "server run" also runs over BACnet/SC: with --sc-hub
+wss://host:port/path bacnetctl is a node of that hub function, and a device is addressed
+with --device vmac:HEX (see "bacnetctl sc").
+
 Results go to stdout as text, a table or JSON (--format); progress and diagnostics go to
 stderr. Exit codes are stable: see docs/exitcodes.md.`,
 		SilenceUsage:  true,
@@ -76,6 +81,7 @@ stderr. Exit codes are stable: see docs/exitcodes.md.`,
 		&cobra.Group{ID: groupNetwork, Title: "Routers and BBMDs:"},
 		&cobra.Group{ID: groupManage, Title: "Change how a device runs:"},
 		&cobra.Group{ID: groupServe, Title: "Serve a simulated device:"},
+		&cobra.Group{ID: groupSC, Title: "BACnet/SC:"},
 		&cobra.Group{ID: groupTools, Title: "Tools:"},
 	)
 	add := func(group string, cmds ...*cobra.Command) {
@@ -91,10 +97,11 @@ stderr. Exit codes are stable: see docs/exitcodes.md.`,
 	add(groupNetwork, newRouterCmd(), newBBMDCmd())
 	add(groupManage, newReinitializeCmd(), newCommControlCmd())
 	add(groupServe, newServerCmd())
+	add(groupSC, newSCCmd())
 	add(groupTools, newDecodeCmd(), newTypesCmd(), newPropertiesCmd(), newCompletionCmd(), newVersionCmd())
 	root.SetHelpCommandGroupID(groupTools)
 	// Every other flag and argument completes no file names, except these files.
-	cli.CompleteRest(root, map[string][]string{"config": {"json"}, "input": nil, "output": nil, "password-file": nil}, nil)
+	cli.CompleteRest(root, map[string][]string{"config": {"json"}, "input": nil, "output": nil, "password-file": nil, "tls-cert": nil, "tls-key": nil, "tls-ca": nil}, nil)
 	return root
 }
 

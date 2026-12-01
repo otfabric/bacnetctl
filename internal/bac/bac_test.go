@@ -577,7 +577,8 @@ func TestAddressing(t *testing.T) {
 	}
 	// A directly reachable device has its address and port as its MAC.
 	direct := EndpointTarget(ep)
-	if direct.Address.Scope() != bacnet.AddressLocalStation || direct.Address.MAC().String() != "c0a80114bac0" || TargetText(direct) != "192.168.1.20:47808" {
+	ip := &Session{}
+	if direct.Address.Scope() != bacnet.AddressLocalStation || direct.Address.MAC().String() != "c0a80114bac0" || ip.TargetText(direct) != "192.168.1.20:47808" {
 		t.Errorf("direct target: %v %s", direct.Address, direct.Address.MAC())
 	}
 	for _, bad := range []string{"", "[::1]:47808", "::1", "a b"} {
@@ -594,7 +595,7 @@ func TestAddressing(t *testing.T) {
 	}
 	routed, err := s.Target(ctx, &config.ConnConfig{Device: "192.168.1.1:47809", Network: 2001, MAC: "0a"})
 	if err != nil || routed.Endpoint.String() != "192.168.1.1:47809" || routed.Address.Scope() != bacnet.AddressRemoteStation ||
-		routed.Address.Network() != 2001 || routed.Address.MAC().String() != "0a" || TargetText(routed) != "192.168.1.1:47809 net 2001 mac 0a" {
+		routed.Address.Network() != 2001 || routed.Address.MAC().String() != "0a" || s.TargetText(routed) != "192.168.1.1:47809 net 2001 mac 0a" {
 		t.Errorf("routed target: %+v, %v", routed, err)
 	}
 	if _, err := s.Target(ctx, &config.ConnConfig{Device: "192.168.1.1", Network: 5}); err == nil {

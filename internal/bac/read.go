@@ -234,7 +234,7 @@ func Read(ctx context.Context, cfg *config.ReadConfig, args []string, logw io.Wr
 	if err != nil {
 		return nil, err
 	}
-	res := &types.ReadResult{Target: TargetText(target), Service: ServiceReadPropertyMultiple, Rows: []types.PropertyRow{}}
+	res := &types.ReadResult{Target: s.TargetText(target), Service: ServiceReadPropertyMultiple, Rows: []types.PropertyRow{}}
 
 	if len(reqs) == 1 && len(reqs[0].Properties) == 1 && !isSpecial(reqs[0].Properties[0].Identifier) {
 		// One property: the service every device has. A refusal is the result of the command.
@@ -305,7 +305,7 @@ func Describe(ctx context.Context, cfg *config.DescribeConfig, objectArg string,
 	if len(r.Properties) == 1 && r.Properties[0].Err != nil && r.Properties[0].Property.Identifier == PropertyAll {
 		return nil, WrapError(r.Properties[0].Err)
 	}
-	res := &types.DescribeResult{Target: TargetText(target), ObjectRef: objRef(r.Object), Properties: []types.PropertyRow{}}
+	res := &types.DescribeResult{Target: s.TargetText(target), ObjectRef: objRef(r.Object), Properties: []types.PropertyRow{}}
 	for _, p := range r.Properties {
 		row := propertyRow(r.Object, p)
 		if row.Error != nil {

@@ -20,6 +20,7 @@ import (
 	bacnet "github.com/otfabric/go-bacnet"
 	"github.com/otfabric/go-bacnet/bip"
 	"github.com/otfabric/go-bacnet/client"
+	"github.com/otfabric/go-bacnet/sc"
 )
 
 // DefaultTimeout is the APDU timeout when --timeout is 0.
@@ -36,13 +37,39 @@ func Timeout(ms uint32) time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-// Session is the BACnet/IP client of one command.
+// Session is the client of one command: on a BACnet/IP socket, or on a BACnet/SC node
+// connected to a hub function (--sc-hub).
 type Session struct {
 	*client.Client
 	// Timeout is the APDU timeout: how long one request waits for its answer.
 	Timeout time.Duration
 	// Retries is how often an unanswered read is sent again.
 	Retries int
+	// Hub is the hub connection of a session over BACnet/SC; nil over BACnet/IP.
+	Hub *sc.ConnInfo
+}
+
+// SC reports whether the session runs over BACnet/SC.
+func (s *Session) SC() bool { return s.Hub != nil }
+
+// Addr names a peer in output: host:port over BACnet/IP, vmac:HEX over BACnet/SC, where
+// the endpoint carries the VMAC (sc.VMAC.Endpoint).
+func (s *Session) Addr(ep bip.Endpoint) string {
+	return addrText(ep, s.SC())
+}
+
+func addrText(ep bip.Endpoint, overSC bool) string {
+	if overSC {
+		if v, ok := sc.VMACOf(ep); ok {
+			return VMACText(v)
+		}
+	}
+	return ep.String()
+}
+
+// Resolve turns an address of the command line into the endpoint the session sends to.
+func (s *Session) Resolve(ctx context.Context, raw string) (bip.Endpoint, error) {
+	return resolveAddress(ctx, raw, s.SC())
 }
 
 // CheckSocket checks everything about cfg that can be checked without opening a socket.
@@ -61,6 +88,9 @@ func checkSocket(cfg *config.SocketConfig) (*allowList, error) {
 
 // checkSocketAddrs checks the addresses and the interface of cfg.
 func checkSocketAddrs(cfg *config.SocketConfig) error {
+	if err := checkSCSocket(cfg); err != nil {
+		return err
+	}
 	if cfg.BBMD != "" {
 		if _, err := config.ParseHostPort(cfg.BBMD); err != nil {
 			return fmt.Errorf("--bbmd: %w", err)
@@ -85,7 +115,7 @@ func CheckConn(cfg *config.ConnConfig) error {
 	if strings.TrimSpace(cfg.Device) == "" {
 		return fmt.Errorf("no device given: set --device host[:port] (or BACNETCTL_DEVICE)")
 	}
-	if _, err := config.ParseHostPort(cfg.Device); err != nil {
+	if err := checkAddress(cfg.Device, SCOn(&cfg.SCConfig)); err != nil {
 		return fmt.Errorf("--device: %w", err)
 	}
 	_, _, err := remoteStation(cfg)
@@ -141,8 +171,10 @@ func ResolveEndpoint(ctx context.Context, raw string) (bip.Endpoint, error) {
 	return bip.NewEndpoint(netip.AddrPortFrom(addrs[0].Unmap(), hp.Port)), nil
 }
 
-// Open opens the BACnet/IP socket of a command. With --bbmd it registers as a foreign
-// device and waits until the BBMD has accepted the registration. logw receives the
+// Open opens the client of a command. Over BACnet/IP it opens the socket; with --bbmd it
+// registers as a foreign device and waits until the BBMD has accepted the registration.
+// Over BACnet/SC (--sc-hub) it connects bacnetctl's node to the hub function and waits
+// until the hub has accepted it; --local-port does not apply. logw receives the
 // diagnostics of --debug. extra options are applied last.
 func Open(ctx context.Context, cfg *config.SocketConfig, logw io.Writer, extra ...client.Option) (*Session, error) {
 	allow, err := checkSocket(cfg)
@@ -151,6 +183,62 @@ func Open(ctx context.Context, cfg *config.SocketConfig, logw io.Writer, extra .
 	}
 	timeout := Timeout(cfg.Timeout)
 	opts := []client.Option{client.WithTransactionOptions(timeout, int(cfg.Retries), 0)}
+	var hub *sc.ConnInfo
+	var bbmd bip.Endpoint
+	if SCOn(&cfg.SCConfig) {
+		var debugw io.Writer
+		if cfg.Debug {
+			debugw = logw
+		}
+		node, info, err := OpenNode(ctx, &cfg.SCConfig, debugw)
+		if err != nil {
+			return nil, err
+		}
+		hub = &info
+		opts = append(opts, client.WithTransport(node))
+	} else {
+		opts = append(opts, udpOptions(cfg)...)
+		if cfg.BBMD != "" {
+			ep, err := ResolveEndpoint(ctx, cfg.BBMD)
+			if err != nil {
+				return nil, err
+			}
+			bbmd = ep
+			ttl := DefaultBBMDTTL
+			if cfg.BBMDTTL != 0 {
+				ttl = time.Duration(cfg.BBMDTTL) * time.Second
+			}
+			opts = append(opts, client.WithForeignDevice(client.ForeignDeviceConfig{BBMD: ep, TTL: ttl}))
+		}
+	}
+	if cfg.Debug && logw != nil {
+		opts = append(opts, client.WithLogger(slog.New(slog.NewTextHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	}
+	opts = append(opts, allow.options(hub != nil)...)
+	c, err := client.New(append(opts, extra...)...)
+	if err != nil {
+		return nil, bindError(cfg.LocalPort, err)
+	}
+	s := &Session{Client: c, Timeout: timeout, Retries: int(cfg.Retries), Hub: hub}
+	if cfg.Debug && logw != nil {
+		if hub != nil {
+			_, _ = fmt.Fprintf(logw, "debug: BACnet/SC node %s connected to the hub at %s\n", s.Addr(c.LocalEndpoint()), hub.URI)
+		} else {
+			_, _ = fmt.Fprintf(logw, "debug: BACnet/IP socket bound to %s\n", c.LocalEndpoint())
+		}
+	}
+	if bbmd.IsValid() {
+		if err := s.awaitRegistration(ctx, bbmd); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// udpOptions are the options of the BACnet/IP socket of cfg.
+func udpOptions(cfg *config.SocketConfig) []client.Option {
+	var opts []client.Option
 	if cfg.LocalPort == 0 {
 		// A free port: fine for everything that is answered to the address that asked.
 		opts = append(opts, client.WithLocalAddr("0.0.0.0:0"))
@@ -160,38 +248,7 @@ func Open(ctx context.Context, cfg *config.SocketConfig, logw io.Writer, extra .
 	if cfg.Interface != "" {
 		opts = append(opts, client.WithInterface(cfg.Interface))
 	}
-	var bbmd bip.Endpoint
-	if cfg.BBMD != "" {
-		ep, err := ResolveEndpoint(ctx, cfg.BBMD)
-		if err != nil {
-			return nil, err
-		}
-		bbmd = ep
-		ttl := DefaultBBMDTTL
-		if cfg.BBMDTTL != 0 {
-			ttl = time.Duration(cfg.BBMDTTL) * time.Second
-		}
-		opts = append(opts, client.WithForeignDevice(client.ForeignDeviceConfig{BBMD: ep, TTL: ttl}))
-	}
-	if cfg.Debug && logw != nil {
-		opts = append(opts, client.WithLogger(slog.New(slog.NewTextHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug}))))
-	}
-	opts = append(opts, allow.options()...)
-	c, err := client.New(append(opts, extra...)...)
-	if err != nil {
-		return nil, bindError(cfg.LocalPort, err)
-	}
-	s := &Session{Client: c, Timeout: timeout, Retries: int(cfg.Retries)}
-	if cfg.Debug && logw != nil {
-		_, _ = fmt.Fprintf(logw, "debug: BACnet/IP socket bound to %s\n", c.LocalEndpoint())
-	}
-	if bbmd.IsValid() {
-		if err := s.awaitRegistration(ctx, bbmd); err != nil {
-			_ = c.Close()
-			return nil, err
-		}
-	}
-	return s, nil
+	return opts
 }
 
 // registrationPoll is how often the registration state is looked at: the client reports
@@ -226,7 +283,7 @@ func (s *Session) Budget() time.Duration {
 // Target returns the device cfg addresses: the device at --device, or the station
 // --network/--mac behind the router at --device.
 func (s *Session) Target(ctx context.Context, cfg *config.ConnConfig) (client.Target, error) {
-	ep, err := ResolveEndpoint(ctx, cfg.Device)
+	ep, err := s.Resolve(ctx, cfg.Device)
 	if err != nil {
 		return client.Target{}, err
 	}
@@ -250,11 +307,11 @@ func EndpointTarget(ep bip.Endpoint) client.Target {
 
 // TargetText names a target in output: the address of the device, and for a device behind
 // a router its network and MAC.
-func TargetText(t client.Target) string {
+func (s *Session) TargetText(t client.Target) string {
 	if t.Address.Scope() == bacnet.AddressRemoteStation {
-		return fmt.Sprintf("%s net %d mac %s", t.Endpoint, t.Address.Network(), t.Address.MAC())
+		return fmt.Sprintf("%s net %d mac %s", s.Addr(t.Endpoint), t.Address.Network(), t.Address.MAC())
 	}
-	return t.Endpoint.String()
+	return s.Addr(t.Endpoint)
 }
 
 // DeviceID learns the Device object identifier of a target. It first reads

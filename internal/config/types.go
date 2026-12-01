@@ -23,6 +23,46 @@ type SocketConfig struct {
 	AllowNoConfirmed   bool     `desc:"Send no confirmed service at all" flag:"allow-no-confirmed-services"`
 	AllowNoUnconfirmed bool     `desc:"Send no unconfirmed service at all" flag:"allow-no-unconfirmed-services"`
 	AllowListFile      string   `desc:"Read the allow-list from this JSON file instead of the --allow-* flags" flag:"allow-list-file"`
+	SCConfig
+}
+
+// SCCredentials are the operational credentials of a BACnet/SC node or hub function: its
+// certificate and private key, the CA certificates that its peers' certificates must be
+// signed by directly, and its Device UUID. The key file is read, never printed or logged.
+type SCCredentials struct {
+	TLSCert string `env:"BACNETCTL_TLS_CERT" desc:"BACnet/SC: operational certificate, a PEM file (the certificate first, then any chain)" flag:"tls-cert"`
+	TLSKey  string `env:"BACNETCTL_TLS_KEY" desc:"BACnet/SC: private key of --tls-cert, a PEM file" flag:"tls-key"`
+	TLSCA   string `env:"BACNETCTL_TLS_CA" desc:"BACnet/SC: CA certificates, a PEM file; a peer's certificate must be signed directly by a certificate in it" flag:"tls-ca"`
+	SCUUID  string `env:"BACNETCTL_SC_UUID" desc:"BACnet/SC: Device UUID of bacnetctl's node or hub function, as 8-4-4-4-12 hex (bacnetctl sc uuid makes one; keep it)" flag:"sc-uuid"`
+}
+
+// SCConfig runs a command over BACnet/SC: bacnetctl is a node connected to a hub
+// function instead of a BACnet/IP socket. Without SCHub the command uses BACnet/IP.
+type SCConfig struct {
+	SCHub         string `env:"BACNETCTL_SC_HUB" desc:"BACnet/SC: connect to this hub function (wss://host:port/path) and run the command over BACnet/SC instead of BACnet/IP" flag:"sc-hub"`
+	SCFailoverHub string `env:"BACNETCTL_SC_FAILOVER_HUB" desc:"BACnet/SC: the failover hub function, used while the primary (--sc-hub) cannot be reached" flag:"sc-failover-hub"`
+	SCConnectWait uint32 `env:"BACNETCTL_SC_CONNECT_WAIT" desc:"BACnet/SC: how long to wait for the hub connection, in milliseconds (0 = 10000)" flag:"sc-connect-wait"`
+	SCCredentials
+}
+
+// SCHubRunConfig drives `sc hub run`.
+type SCHubRunConfig struct {
+	Listen       string `env:"BACNETCTL_SC_LISTEN" desc:"TCP address to accept BACnet/SC connections on, host:port (default 127.0.0.1:0: loopback, a free port)" flag:"listen"`
+	Duration     uint32 `env:"BACNETCTL_DURATION" desc:"Stop after this many seconds (0 = until interrupted)" flag:"duration"`
+	OutputFormat string `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
+	SCCredentials
+}
+
+// SCConnectConfig drives `sc connect`.
+type SCConnectConfig struct {
+	SCConfig
+	OutputFormat string `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
+	Debug        bool   // set from global --debug (root persistent flag)
+}
+
+// SCUUIDConfig drives `sc uuid`.
+type SCUUIDConfig struct {
+	OutputFormat string `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
 }
 
 // ConnConfig is a socket plus the device a command addresses.
@@ -261,4 +301,5 @@ type ServerRunConfig struct {
 	Duration     uint32   `env:"BACNETCTL_DURATION" desc:"Stop after this many seconds (0 = until interrupted)" flag:"duration"`
 	OutputFormat string   `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
 	Debug        bool     // set from global --debug (root persistent flag)
+	SCConfig
 }

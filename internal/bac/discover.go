@@ -123,7 +123,7 @@ func CheckDiscover(cfg *config.DiscoverConfig) error {
 		return err
 	}
 	if cfg.Target != "" {
-		if _, err := config.ParseHostPort(cfg.Target); err != nil {
+		if err := checkAddress(cfg.Target, SCOn(&cfg.SCConfig)); err != nil {
 			return fmt.Errorf("--target: %w", err)
 		}
 	}
@@ -145,11 +145,11 @@ func Discover(ctx context.Context, cfg *config.DiscoverConfig, logw io.Writer) (
 	start := time.Now()
 	var found []client.DeviceObservation
 	if cfg.Target != "" {
-		ep, err := ResolveEndpoint(ctx, cfg.Target)
+		ep, err := s.Resolve(ctx, cfg.Target)
 		if err != nil {
 			return nil, err
 		}
-		res.Mode, res.Target = ModeUnicast, ep.String()
+		res.Mode, res.Target = ModeUnicast, s.Addr(ep)
 		if err := s.SendWhoIs(ctx, ep, false, opts); err != nil {
 			return nil, WrapError(err)
 		}
@@ -178,7 +178,7 @@ func Discover(ctx context.Context, cfg *config.DiscoverConfig, logw io.Writer) (
 		return found[i].Origin.String() < found[j].Origin.String()
 	})
 	for _, obs := range found {
-		dev := deviceOf(obs)
+		dev := deviceOf(obs, s.Addr)
 		if cfg.Names {
 			if err := s.readNames(ctx, obs, &dev); err != nil {
 				if Fatal(err) && ctx.Err() != nil {
@@ -193,18 +193,19 @@ func Discover(ctx context.Context, cfg *config.DiscoverConfig, logw io.Writer) (
 	return res, nil
 }
 
-func deviceOf(obs client.DeviceObservation) types.Device {
+// deviceOf is the I-Am obs as a result; addr names its address.
+func deviceOf(obs client.DeviceObservation, addr func(bip.Endpoint) string) types.Device {
 	seg := obs.Capabilities.Segmentation.Value
 	dev := types.Device{
 		Instance:       obs.Instance,
-		Address:        obs.Origin.String(),
+		Address:        addr(obs.Origin),
 		VendorID:       obs.Capabilities.VendorID.Value,
 		MaxAPDU:        obs.Capabilities.MaxAPDULengthAccepted.Value,
 		Segmentation:   nameAt(segmentationNames, uint32(seg)),
 		SegmentationID: seg,
 	}
 	if !obs.Origin.IsValid() {
-		dev.Address = obs.ImmediatePeer.String()
+		dev.Address = addr(obs.ImmediatePeer)
 	}
 	if dev.Segmentation == "" {
 		dev.Segmentation = fmt.Sprint(seg)
@@ -272,7 +273,7 @@ func CheckWhoHas(cfg *config.WhoHasConfig) error {
 		return err
 	}
 	if cfg.Target != "" {
-		if _, err := config.ParseHostPort(cfg.Target); err != nil {
+		if err := checkAddress(cfg.Target, SCOn(&cfg.SCConfig)); err != nil {
 			return fmt.Errorf("--target: %w", err)
 		}
 	}
@@ -302,11 +303,11 @@ func WhoHas(ctx context.Context, cfg *config.WhoHasConfig, logw io.Writer) (*typ
 	start := time.Now()
 	var found []client.ObjectObservation
 	if cfg.Target != "" {
-		ep, err := ResolveEndpoint(ctx, cfg.Target)
+		ep, err := s.Resolve(ctx, cfg.Target)
 		if err != nil {
 			return nil, err
 		}
-		res.Mode, res.Target = ModeUnicast, ep.String()
+		res.Mode, res.Target = ModeUnicast, s.Addr(ep)
 		if err := s.SendWhoHas(ctx, ep, false, opts); err != nil {
 			return nil, WrapError(err)
 		}
@@ -332,7 +333,7 @@ func WhoHas(ctx context.Context, cfg *config.WhoHasConfig, logw io.Writer) (*typ
 		return ObjectName(found[i].Object) < ObjectName(found[j].Object)
 	})
 	for _, o := range found {
-		row := types.FoundObject{ObjectRef: objRef(o.Object), Name: Text(o.Name), Device: o.DeviceInstance, Address: o.Origin.String()}
+		row := types.FoundObject{ObjectRef: objRef(o.Object), Name: Text(o.Name), Device: o.DeviceInstance, Address: s.Addr(o.Origin)}
 		if o.Address.Scope() == bacnet.AddressRemoteStation {
 			n := o.Address.Network()
 			row.Network = &n
