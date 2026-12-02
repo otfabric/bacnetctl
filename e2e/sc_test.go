@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,8 @@ func TestBACnetSC(t *testing.T) {
 		}
 	}
 	decodeJSON(t, want(t, 0, append([]string{"sc", "connect", "--format", "json"}, node...)...), &conn)
-	if conn.Hub != hub || conn.Peer.DeviceUUID != "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f" {
+	// By default the hub function's Connect-Accept carries the Hello option.
+	if conn.Hub != hub || conn.Peer.DeviceUUID != "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f" || !conn.Peer.Capabilities.Hello {
 		t.Errorf("sc connect: %+v", conn)
 	}
 
@@ -148,5 +150,103 @@ func TestBACnetSC(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("%d admitted records, want 6 (server, read twice, write, discover, connect)", admitted)
 		}
+	}
+}
+
+// hubOf starts `sc hub run` with args and returns its URI and its records.
+func hubOf(t *testing.T, args ...string) (string, <-chan map[string]any, *bytes.Buffer) {
+	t.Helper()
+	lines, stderr := background(t, append([]string{"sc", "hub", "run", "--format", "json"}, args...)...)
+	listening := nextRecord(t, lines, stderr)
+	addr, _ := listening["address"].(string)
+	if listening["event"] != "listening" || !strings.HasPrefix(addr, "127.0.0.1:") {
+		t.Fatalf("hub listening record: %v", listening)
+	}
+	return "wss://" + addr + "/", lines, stderr
+}
+
+// admittedHello waits for the hub's next admitted record and returns whether the node
+// sent the Hello option.
+func admittedHello(t *testing.T, lines <-chan map[string]any, stderr *bytes.Buffer) bool {
+	t.Helper()
+	for {
+		m := nextRecord(t, lines, stderr)
+		if m["event"] != "admitted" {
+			continue
+		}
+		peer, _ := m["peer"].(map[string]any)
+		caps, _ := peer["capabilities"].(map[string]any)
+		hello, ok := caps["hello"].(bool)
+		if !ok {
+			t.Fatalf("admitted record without capabilities: %v", m)
+		}
+		return hello
+	}
+}
+
+// The Hello option both ways by default, --sc-legacy-hello on either side, and the
+// refusals of the certificate verification and of an unusable --tls-ca.
+func TestBACnetSCHelloAndCertificates(t *testing.T) {
+	dir := t.TempDir()
+	pki, err := sctest.New(dir, "e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := sctest.New(dir, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := func(p *sctest.PKI, name, uuid string) []string {
+		f, err := p.Valid(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []string{"--tls-cert", f.Cert, "--tls-key", f.Key, "--tls-ca", p.CA, "--sc-uuid", uuid}
+	}
+	const hubID, nodeID = "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f", "6f1c2d3e-4f50-4172-8394-a5b6c7d8e9fa"
+	type peer struct {
+		Capabilities struct{ Hello bool }
+	}
+	connect := func(hub string, extra ...string) peer {
+		t.Helper()
+		var res struct{ Peer peer }
+		args := append([]string{"sc", "connect", "--format", "json", "--sc-hub", hub}, creds(pki, "node", nodeID)...)
+		decodeJSON(t, want(t, 0, append(args, extra...)...), &res)
+		return res.Peer
+	}
+
+	hub, lines, stderr := hubOf(t, creds(pki, "hub", hubID)...)
+	if p := connect(hub); !p.Capabilities.Hello || !admittedHello(t, lines, stderr) {
+		t.Error("default node and hub: no Hello both ways")
+	}
+	if p := connect(hub, "--sc-legacy-hello"); !p.Capabilities.Hello || admittedHello(t, lines, stderr) {
+		t.Error("legacy node: the node sent Hello, or the hub sent none")
+	}
+	legacyHub, legacyLines, legacyErr := hubOf(t, append(creds(pki, "legacy-hub", hubID), "--sc-legacy-hello")...)
+	if p := connect(legacyHub); p.Capabilities.Hello || !admittedHello(t, legacyLines, legacyErr) {
+		t.Error("legacy hub: the hub sent Hello, or the node sent none")
+	}
+
+	// A node certificate of another CA: the hub refuses it (sc_refused).
+	args := append([]string{"sc", "connect", "--format", "json", "--sc-hub", hub}, creds(other, "stranger", nodeID)...)
+	args = append(args, "--tls-ca", pki.CA)
+	if out := want(t, 4, args...); !strings.Contains(out, `"code": "sc_refused"`) {
+		t.Errorf("unknown node certificate: %s", out)
+	}
+	// A hub certificate that no certificate of --tls-ca signed (sc_peer_certificate).
+	args = append([]string{"sc", "connect", "--format", "json", "--sc-hub", hub}, creds(pki, "node", nodeID)...)
+	args = append(args, "--tls-ca", other.CA)
+	if out := want(t, 4, args...); !strings.Contains(out, `"code": "sc_peer_certificate"`) {
+		t.Errorf("unknown hub certificate: %s", out)
+	}
+	// An empty --tls-ca bundle is invalid_config, exit 3, before any connection.
+	empty := filepath.Join(dir, "empty.pem")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args = append([]string{"sc", "connect", "--format", "json", "--sc-hub", hub}, creds(pki, "node", nodeID)...)
+	args = append(args, "--tls-ca", empty)
+	if out := want(t, 3, args...); !strings.Contains(out, `"code": "invalid_config"`) || !strings.Contains(out, "no PEM certificate") {
+		t.Errorf("empty --tls-ca: %s", out)
 	}
 }

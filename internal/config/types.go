@@ -27,13 +27,16 @@ type SocketConfig struct {
 }
 
 // SCCredentials are the operational credentials of a BACnet/SC node or hub function: its
-// certificate and private key, the CA certificates that its peers' certificates must be
-// signed by directly, and its Device UUID. The key file is read, never printed or logged.
+// certificate and private key, the issuer (CA) certificates that its peers' certificates
+// must be signed by directly, and its Device UUID; and how it verifies a peer and whether
+// it sends the Hello header option. The key file is read, never printed or logged.
 type SCCredentials struct {
-	TLSCert string `env:"BACNETCTL_TLS_CERT" desc:"BACnet/SC: operational certificate, a PEM file (the certificate first, then any chain)" flag:"tls-cert"`
-	TLSKey  string `env:"BACNETCTL_TLS_KEY" desc:"BACnet/SC: private key of --tls-cert, a PEM file" flag:"tls-key"`
-	TLSCA   string `env:"BACNETCTL_TLS_CA" desc:"BACnet/SC: CA certificates, a PEM file; a peer's certificate must be signed directly by a certificate in it" flag:"tls-ca"`
-	SCUUID  string `env:"BACNETCTL_SC_UUID" desc:"BACnet/SC: Device UUID of bacnetctl's node or hub function, as 8-4-4-4-12 hex (bacnetctl sc uuid makes one; keep it)" flag:"sc-uuid"`
+	TLSCert       string `env:"BACNETCTL_TLS_CERT" desc:"BACnet/SC: operational certificate, a PEM file (the certificate first, then any chain)" flag:"tls-cert"`
+	TLSKey        string `env:"BACNETCTL_TLS_KEY" desc:"BACnet/SC: private key of --tls-cert, a PEM file" flag:"tls-key"`
+	TLSCA         string `env:"BACNETCTL_TLS_CA" desc:"BACnet/SC: issuer (CA) certificates, a PEM file; a peer's certificate must be signed directly by a certificate in it" flag:"tls-ca"`
+	SCUUID        string `env:"BACNETCTL_SC_UUID" desc:"BACnet/SC: Device UUID of bacnetctl's node or hub function, as 8-4-4-4-12 hex (bacnetctl sc uuid makes one; keep it)" flag:"sc-uuid"`
+	SCLegacyHello bool   `env:"BACNETCTL_SC_LEGACY_HELLO" desc:"BACnet/SC: send no Hello header option in the Connect-Request or Connect-Accept, for a peer that predates protocol revision 29" flag:"sc-legacy-hello"`
+	SCStrictX509  bool   `env:"BACNETCTL_SC_STRICT_X509" desc:"BACnet/SC: also run Go's X.509 chain validation against --tls-ca (issuer validity, CA flag, key usage, name constraints): hardening beyond AB.7.4" flag:"sc-strict-x509"`
 }
 
 // SCConfig runs a command over BACnet/SC: bacnetctl is a node connected to a hub

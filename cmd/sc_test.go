@@ -108,10 +108,12 @@ func TestSCHubRunAndConnect(t *testing.T) {
 	var res types.SCConnectResult
 	run(t, append([]string{"sc", "connect", "--format", "json"}, k.nodeArgs(hub)...)...).want(t, 0).decode(t, &res)
 	if res.Hub != hub || res.Status != "primary" || res.Peer == nil || res.Peer.DeviceUUID != testHubUUID ||
-		res.Peer.Capabilities == nil || res.Peer.Capabilities.Hello {
+		res.Peer.Capabilities == nil || !res.Peer.Capabilities.Hello || res.Peer.Capabilities.IdentityRelay {
 		t.Errorf("connect: %+v %+v", res, res.Peer)
 	}
-	run(t, append([]string{"sc", "connect"}, k.nodeArgs(hub)...)...).want(t, 0).has(t, "Hub capabilities:", "no Hello option", "CN=hub")
+	run(t, append([]string{"sc", "connect"}, k.nodeArgs(hub)...)...).want(t, 0).has(t, "Hub capabilities:", "Hello", "CN=hub")
+	// The flags of the node's Hello option and of the verification.
+	run(t, append([]string{"sc", "connect", "--sc-legacy-hello", "--sc-strict-x509"}, k.nodeArgs(hub)...)...).want(t, 0).has(t, "Hub capabilities:")
 	run(t, append([]string{"sc", "connect", "--format", "table"}, k.nodeArgs(hub)...)...).want(t, 0).has(t, "PROPERTY", "Node VMAC")
 
 	// The hub refuses nothing; a node that refuses the hub's certificate fails.
@@ -137,10 +139,10 @@ func TestSCHubRunAndConnect(t *testing.T) {
 		}
 		events[rec.Event]++
 	}
-	if events["listening"] != 1 || events["admitted"] != 3 || events["closed"] != 3 {
+	if events["listening"] != 1 || events["admitted"] != 4 || events["closed"] != 4 {
 		t.Errorf("records: %v\n%s", events, r.stdout)
 	}
-	r.errHas(t, "hub function on "+addr, "3 connections admitted")
+	r.errHas(t, "hub function on "+addr, "4 connections admitted")
 	key, _ := os.ReadFile(k.hub.Key)
 	r.lacks(t, strings.TrimSpace(string(key)))
 }

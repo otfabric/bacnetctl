@@ -37,11 +37,17 @@ type PKI struct {
 
 // New makes a CA whose certificate it writes to dir/name-ca.pem.
 func New(dir, name string) (*PKI, error) {
+	return NewValidity(dir, name, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+}
+
+// NewValidity is New with the CA certificate valid from notBefore to notAfter: an
+// expired CA certificate, for instance, whose operational certificates are still valid.
+func NewValidity(dir, name string, notBefore, notAfter time.Time) (*PKI, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: name + " CA"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,

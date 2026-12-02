@@ -25,8 +25,8 @@ func (r *SCUUIDResult) TableRows() [][]string { return [][]string{{r.UUID}} }
 func (r *SCUUIDResult) MarshalTextOutput() (string, error) { return r.UUID, nil }
 
 // SCCapabilities are the capabilities a peer announced in the Hello header option of its
-// Connect-Request or Connect-Accept (Addendum 135-2020cp). Both are false for a peer that
-// sent no Hello option.
+// Connect-Request or Connect-Accept (ANSI/ASHRAE 135-2024 AB.2.3.1.2). Both are false for
+// a peer that sent no Hello option.
 type SCCapabilities struct {
 	// Hello is whether the peer sent a well-formed Hello option.
 	Hello bool `json:"hello"`
