@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -202,36 +203,61 @@ func unwrapPath(err error) error {
 	return err
 }
 
-// LoadSCTLS reads the credentials of c into the base configuration that go-bacnet's
-// sc.TLSConfig turns into a BACnet/SC one (TLS 1.3, mutual authentication, AB.7.4).
-func LoadSCTLS(c *config.SCCredentials) (*tls.Config, error) {
+// LoadSCTLS reads the credentials of c into the base configuration and the verification
+// options that go-bacnet's sc.TLSConfigWith turns into a BACnet/SC configuration (TLS 1.3,
+// mutual authentication, the peer's certificate verified as ANSI/ASHRAE 135-2024 AB.7.4
+// asks): every certificate of --tls-ca is an issuer certificate.
+func LoadSCTLS(c *config.SCCredentials) (*tls.Config, sc.VerifyOptions, error) {
+	var none sc.VerifyOptions
 	certPEM, err := readPEM("--tls-cert", c.TLSCert)
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	keyPEM, err := readPEM("--tls-key", c.TLSKey)
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	caPEM, err := readPEM("--tls-ca", c.TLSCA)
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		e := fmt.Errorf("--tls-cert and --tls-key: not a certificate and its private key: %w", err)
-		return nil, errs.InvalidInput(errs.CodeInvalidConfig, e.Error(), e)
+		return nil, none, errs.InvalidInput(errs.CodeInvalidConfig, e.Error(), e)
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(caPEM) {
-		e := fmt.Errorf("--tls-ca %s: no PEM certificate in it", c.TLSCA)
-		return nil, errs.InvalidInput(errs.CodeInvalidConfig, e.Error(), e)
+	issuers, err := parseIssuers(c.TLSCA, caPEM)
+	if err != nil {
+		return nil, none, errs.InvalidInput(errs.CodeInvalidConfig, err.Error(), err)
 	}
-	base := &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: pool}
-	if _, err := sc.TLSConfig(base); err != nil {
-		return nil, errs.InvalidInput(errs.CodeInvalidConfig, err.Error(), err)
+	opts := sc.VerifyOptions{Issuers: issuers}
+	if c.SCStrictX509 {
+		opts.Mode = sc.StrictX509Validation
 	}
-	return base, nil
+	// With its certificate and issuer certificates and nothing else set, the base
+	// configuration is one sc.TLSConfigWith accepts.
+	return &tls.Config{Certificates: []tls.Certificate{cert}}, opts, nil
+}
+
+// parseIssuers parses every CERTIFICATE block of the --tls-ca file path: the issuer
+// certificates. Other PEM blocks are skipped. A file without one, or a certificate that
+// does not parse, is an error that names the file and the block.
+func parseIssuers(path string, b []byte) ([]*x509.Certificate, error) {
+	var out []*x509.Certificate
+	for block, rest := pem.Decode(b); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("--tls-ca %s: certificate %d does not parse: %w", path, len(out)+1, err)
+		}
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--tls-ca %s: no PEM certificate in it", path)
+	}
+	return out, nil
 }
 
 // scWatch keeps what a node's facts say about its hub connection: the hub it was admitted
@@ -307,7 +333,7 @@ func OpenNode(ctx context.Context, c *config.SCConfig, debugw io.Writer) (*sc.No
 	if err := CheckSCNode(c); err != nil {
 		return nil, sc.ConnInfo{}, errs.WrapValidation(err)
 	}
-	base, err := LoadSCTLS(&c.SCCredentials)
+	base, verify, err := LoadSCTLS(&c.SCCredentials)
 	if err != nil {
 		return nil, sc.ConnInfo{}, err
 	}
@@ -320,6 +346,8 @@ func OpenNode(ctx context.Context, c *config.SCConfig, debugw io.Writer) (*sc.No
 		PrimaryHubURI:  strings.TrimSpace(c.SCHub),
 		FailoverHubURI: strings.TrimSpace(c.SCFailoverHub),
 		TLS:            base,
+		Verify:         verify,
+		LegacyHello:    c.SCLegacyHello,
 		Dialer:         scws.Dialer{},
 		Observer:       w.observe,
 	})
@@ -502,7 +530,7 @@ func HubRun(ctx context.Context, cfg *config.SCHubRunConfig, logw io.Writer, emi
 	if err := CheckSCHub(cfg); err != nil {
 		return summary, errs.WrapValidation(err)
 	}
-	base, err := LoadSCTLS(&cfg.SCCredentials)
+	base, verify, err := LoadSCTLS(&cfg.SCCredentials)
 	if err != nil {
 		return summary, err
 	}
@@ -510,10 +538,12 @@ func HubRun(ctx context.Context, cfg *config.SCHubRunConfig, logw io.Writer, emi
 	q := &hubQueue{ch: make(chan *types.SCHubRecord, serverQueue)}
 	listen := hubListen(cfg)
 	hub, err := sc.NewHub(sc.HubConfig{
-		DeviceUUID: uuid,
-		TLS:        base,
-		Listener:   scws.Listener{Address: listen},
-		Observer:   func(f sc.Fact) { q.push(hubRecord(f)) },
+		DeviceUUID:  uuid,
+		TLS:         base,
+		Verify:      verify,
+		LegacyHello: cfg.SCLegacyHello,
+		Listener:    scws.Listener{Address: listen},
+		Observer:    func(f sc.Fact) { q.push(hubRecord(f)) },
 	})
 	if err != nil {
 		return summary, listenError(listen, err)

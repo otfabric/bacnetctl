@@ -425,7 +425,9 @@ BACnet Secure Connect (Annex AB) carries BACnet over secure WebSockets instead o
 | `--sc-hub wss://host:port/path` | `BACNETCTL_SC_HUB` | The hub function to connect to; it switches the command to BACnet/SC |
 | `--sc-failover-hub` | `BACNETCTL_SC_FAILOVER_HUB` | The failover hub function, used while the primary cannot be reached |
 | `--tls-cert`, `--tls-key` | `BACNETCTL_TLS_CERT`, `BACNETCTL_TLS_KEY` | bacnetctl's operational certificate (PEM, the certificate first) and its private key. The key file is read, never printed or logged |
-| `--tls-ca` | `BACNETCTL_TLS_CA` | The CA certificates (PEM). A peer's certificate must be valid and signed **directly** by one of them (AB.7.4): an intermediate CA is not followed |
+| `--tls-ca` | `BACNETCTL_TLS_CA` | The issuer (CA) certificates (PEM; every certificate in the file counts). A peer's certificate must be valid and signed **directly** by one of them (ANSI/ASHRAE 135-2024 AB.7.4): an intermediate CA is not followed, and nothing else of the issuer certificate (its validity period, CA flag, key usage, name constraints) is checked. A file without a certificate, or with one that does not parse, is exit `3` (`invalid_config`) |
+| `--sc-strict-x509` | `BACNETCTL_SC_STRICT_X509` | Also run Go's X.509 chain validation against `--tls-ca`: the issuer certificate's validity period, CA flag, key usage and name constraints. Hardening beyond AB.7.4; the verification of bacnetctl v0.12.0 and earlier |
+| `--sc-legacy-hello` | `BACNETCTL_SC_LEGACY_HELLO` | Send no Hello header option, for a peer that predates protocol revision 29 (a deviation from AB.2.3.1.2). Applies to `--sc-hub` commands, `sc connect` and `sc hub run` |
 | `--sc-uuid` | `BACNETCTL_SC_UUID` | bacnetctl's Device UUID, required. `bacnetctl sc uuid` makes one; keep it for this installation rather than making a new one every time |
 | `--sc-connect-wait` | `BACNETCTL_SC_CONNECT_WAIT` | How long to wait for the hub connection, in milliseconds (10000 by default) |
 
@@ -433,7 +435,7 @@ BACnet Secure Connect (Annex AB) carries BACnet over secure WebSockets instead o
 
 **What does not apply.** `--bbmd`, `--interface` and, for `server run`, `--listen` and `--port` are about the BACnet/IP socket: with `--sc-hub` they are refused (exit 3). `bbmd bdt` and `bbmd fdt` read BACnet/IP tables and are refused too. `--local-port` is ignored. Direct connections between nodes are not supported: everything goes through the hub function.
 
-**Hello.** `sc connect` and `sc hub run` show the capabilities the peer announced in the Hello header option of its Connect-Accept or Connect-Request (Addendum 135-2020cp, protocol revision 29): `hello` and `identity_relay`. A peer that predates revision 29 sends no Hello option. bacnetctl's node does not send one, and `sc hub run` answers with one only a node whose Connect-Request carried one.
+**Hello.** `sc connect` and `sc hub run` show the capabilities the peer announced in the Hello header option of its Connect-Accept or Connect-Request (ANSI/ASHRAE 135-2024 AB.2.3.1.2, protocol revision 29): `hello` and `identity_relay`. A peer that predates revision 29 sends no Hello option. bacnetctl's node includes one in every Connect-Request and `sc hub run` in every Connect-Accept, announcing no capability. `--sc-legacy-hello` omits it, for a peer that predates revision 29; bacnetctl never falls back to that on its own.
 
 ```console
 # A Device UUID, kept in the environment
@@ -1048,7 +1050,9 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_SC_CONNECT_WAIT** | uint32 | BACnet/SC: how long to wait for the hub connection, in ms (0 = 10000) | `--sc-connect-wait` | 10000 |
 | **BACNETCTL_SC_FAILOVER_HUB** | string | BACnet/SC: the failover hub function, `wss://…` | `--sc-failover-hub` | |
 | **BACNETCTL_SC_HUB** | string | BACnet/SC: connect to this hub function, `wss://host:port/path`, and run the command over BACnet/SC | `--sc-hub` | |
+| **BACNETCTL_SC_LEGACY_HELLO** | bool | BACnet/SC: send no Hello header option, for a peer that predates protocol revision 29 | `--sc-legacy-hello` | false |
 | **BACNETCTL_SC_LISTEN** | string | **`sc hub run`**: TCP address to accept connections on, `host:port` | `--listen` | 127.0.0.1:0 |
+| **BACNETCTL_SC_STRICT_X509** | bool | BACnet/SC: also run Go's X.509 chain validation against `--tls-ca` | `--sc-strict-x509` | false |
 | **BACNETCTL_SC_UUID** | string | BACnet/SC: Device UUID of bacnetctl's node or hub function, 8-4-4-4-12 hex | `--sc-uuid` | |
 | **BACNETCTL_SEQUENCE** | string | **`ack`**: sequence number time stamp of the event | `--sequence` | read from the object |
 | **BACNETCTL_SOURCE** | string | **`ack`**: who acknowledges | `--source` | bacnetctl |
@@ -1056,7 +1060,7 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_STATE** | string | **`ack`**: event state that is acknowledged | `--state` | the state the object is in |
 | **BACNETCTL_TARGET** | string | **`discover`**, **`whohas`**, **`router list`**: ask this address instead of broadcasting | `--target` | |
 | **BACNETCTL_TIME** | string | **`time sync`**: now, or an RFC 3339 time, year 1900-2154 (also in UTC) | `--time` | now |
-| **BACNETCTL_TLS_CA** | string | BACnet/SC: CA certificates, a PEM file | `--tls-ca` | |
+| **BACNETCTL_TLS_CA** | string | BACnet/SC: issuer (CA) certificates, a PEM file; every certificate in it counts | `--tls-ca` | |
 | **BACNETCTL_TLS_CERT** | string | BACnet/SC: operational certificate, a PEM file | `--tls-cert` | |
 | **BACNETCTL_TLS_KEY** | string | BACnet/SC: private key of the operational certificate, a PEM file; read, never printed | `--tls-key` | |
 | **BACNETCTL_TIMEOUT** | uint32 | APDU timeout in ms (0 = 3000) | `--timeout` | 3000 |

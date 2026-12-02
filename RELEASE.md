@@ -1,5 +1,54 @@
 # bacnetctl Releases
 
+## v0.13.0
+
+**Date:** 2026-12-02
+**Previous release:** v0.12.0
+
+Moves to go-bacnet v0.20.0. BACnet/SC now verifies a peer's certificate as ANSI/ASHRAE 135-2024 AB.7.4 asks and sends the Hello header option, as AB.2.3.1.2 asks. Two new flags: `--sc-legacy-hello` for peers that predate the Hello option, and `--sc-strict-x509` to keep the old certificate checks. Without `--sc-hub` nothing changes.
+
+### Breaking
+
+- **The Hello header option is sent by default.** bacnetctl's node includes it in every Connect-Request, and `sc hub run` in every Connect-Accept, announcing no capability (AB.2.3.1.2). In v0.12.0 the node sent none, and the hub answered only a node's Hello. This affects a peer that predates protocol revision 29. To restore the v0.12.0 node behaviour, use `--sc-legacy-hello` (`BACNETCTL_SC_LEGACY_HELLO=true`), which omits the option:
+
+  ```bash
+  bacnetctl read --sc-hub wss://hub.example:4443/ --sc-legacy-hello --device vmac:024f738fb4b3 av:1 pv
+  bacnetctl sc hub run --sc-legacy-hello --tls-cert hub.pem --tls-key hub.key --tls-ca ca.pem --sc-uuid $UUID
+  ```
+
+  A peer's Hello is still shown (`capabilities.hello`). Because a bacnetctl peer now sends Hello, `hello` is `true` for one.
+- **Certificate verification follows 135-2024 AB.7.4.** A peer's certificate must be valid now and signed directly by an issuer certificate in `--tls-ca`. Nothing else of the issuer certificate is checked: its validity period, CA flag, key usage and name constraints no longer refuse a peer. To keep those checks, use `--sc-strict-x509` (`BACNETCTL_SC_STRICT_X509=true`), Go's chain validation as in v0.12.0.
+- **MD5 and SHA-1 refused.** A peer certificate signed with MD5 or SHA-1 is refused in both modes, as RFC 8446 §4.4.2.4 has TLS 1.3 do: aborting is required for MD5 and recommended for SHA-1.
+- **Every certificate of `--tls-ca` is parsed as an issuer certificate.** A file with a certificate that does not parse is now exit `3` (`invalid_config`), naming the file and the certificate; before, it was skipped. A file without a certificate is `invalid_config`, as before.
+
+### Added
+
+- `--sc-legacy-hello` (`BACNETCTL_SC_LEGACY_HELLO`) on every `--sc-hub` command, `server run --sc-hub`, `sc connect` and `sc hub run`: send no Hello header option, for a peer that predates protocol revision 29 (a deviation from AB.2.3.1.2). bacnetctl never falls back to it on its own.
+- `--sc-strict-x509` (`BACNETCTL_SC_STRICT_X509`) on the same commands: go-bacnet's `sc.StrictX509Validation`, Go's X.509 chain validation against `--tls-ca` in addition to AB.7.4.
+
+### Changed
+
+- go-bacnet v0.20.0 (was v0.19.0). The node and the hub function use `sc.NodeConfig.Verify` and `sc.HubConfig.Verify` with the issuer certificates of `--tls-ca`. The `--tls-ca` file no longer becomes a `RootCAs` pool.
+
+### Documentation
+
+- README (BACnet/SC flags, Hello, environment variables), SECURITY.md (`--tls-ca`), docs/exitcodes.md (`sc_peer_certificate`, `invalid_config` for `--tls-ca`), docs/json-output.md (`capabilities.hello`), and the help text of the `sc` commands.
+
+### Tests
+
+- `TestLoadSCTLS`: a `--tls-ca` bundle of two CA certificates and a key, which is skipped; an empty file; a file with only a key; an unparsable certificate; `--sc-strict-x509`.
+- `TestSCConnectAndHubRun`: Hello both ways by default.
+- `TestSCLegacyHello`: legacy node with default hub, default node with legacy hub, and legacy with legacy.
+- `TestSCStrictX509`: an expired issuer certificate is accepted by default and refused with `--sc-strict-x509`, by the node (`sc_peer_certificate`) and by the hub function (`sc_refused`).
+- e2e `TestBACnetSCHelloAndCertificates`, the built binary on loopback:
+  - default ↔ default;
+  - `--sc-legacy-hello` on the node, then on the hub;
+  - a node certificate of an unknown CA (`sc_refused`, exit 4);
+  - a hub certificate not signed by `--tls-ca` (`sc_peer_certificate`, exit 4);
+  - an empty `--tls-ca` (`invalid_config`, exit 3).
+
+---
+
 ## v0.12.0
 
 **Date:** 2026-12-01

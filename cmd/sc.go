@@ -19,9 +19,12 @@ import (
 // scTransport is the paragraph about BACnet/SC that the sc commands share.
 const scTransport = `BACnet/SC (Annex AB) carries BACnet over secure WebSockets: TLS 1.3 with mutual
 authentication, through a hub function. bacnetctl's node presents --tls-cert with its key
---tls-key, accepts a peer whose certificate is signed directly by one of --tls-ca, and
-identifies itself with --sc-uuid, its Device UUID (bacnetctl sc uuid makes one; keep it).
-The key file is read, never printed.`
+--tls-key, accepts a peer whose certificate is valid and signed directly by one of the
+issuer certificates in --tls-ca (ANSI/ASHRAE 135-2024 AB.7.4; nothing else of the issuer
+certificate is checked unless --sc-strict-x509), and identifies itself with --sc-uuid, its
+Device UUID (bacnetctl sc uuid makes one; keep it). It sends the Hello header option in its
+Connect-Request or Connect-Accept unless --sc-legacy-hello, for a peer that predates
+protocol revision 29. The key file is read, never printed.`
 
 func newSCCmd() *cobra.Command {
 	return group("sc", "BACnet/SC: connect to a hub function, or run one",
@@ -65,11 +68,14 @@ func newSCConnectCmd() *cobra.Command {
 		Long: `Connect bacnetctl's node to the hub function at --sc-hub (or, while that cannot be
 reached, --sc-failover-hub), print what the connection says about the hub, and disconnect:
 the hub's VMAC and Device UUID, its address, its certificate, and the capabilities it
-announced in the Hello header option of its Connect-Accept (Addendum 135-2020cp). A hub
-that predates protocol revision 29 sends no Hello option. bacnetctl's node does not send
-one.
+announced in the Hello header option of its Connect-Accept (AB.2.3.1.2). A hub that
+predates protocol revision 29 sends no Hello option. bacnetctl's node sends one, announcing
+no capability, unless --sc-legacy-hello.
 
 ` + scTransport + `
+
+An --tls-ca file without a certificate, or with one that does not parse, is exit code 3
+(invalid_config).
 
 No hub connection within --sc-connect-wait is exit code 4: sc_connect_failed when the
 hub cannot be reached or does not answer, sc_peer_certificate when the hub's certificate
@@ -104,8 +110,8 @@ func newSCHubRunCmd() *cobra.Command {
 or SIGTERM), or until --duration seconds have passed. It accepts the hub connections of
 nodes whose certificate is signed directly by one of --tls-ca, and forwards their
 messages: unicast to the node with the destination VMAC, broadcast to every other node.
-It admits every such node, and answers with a Hello header option only a node whose
-Connect-Request carried one. Its own VMAC is random.
+It admits every such node, and includes the Hello header option in every Connect-Accept
+unless --sc-legacy-hello. Its own VMAC is random.
 
 --listen is host:port; without it the hub listens on loopback, on a free port. Nodes
 connect to wss://ADDRESS/ with any path.

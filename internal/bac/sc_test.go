@@ -230,29 +230,71 @@ func TestCheckSCNode(t *testing.T) {
 func TestLoadSCTLS(t *testing.T) {
 	c := newCreds(t)
 	good := c.credentials(c.node, nodeUUID)
-	base, err := LoadSCTLS(&good)
-	if err != nil || len(base.Certificates) != 1 || base.RootCAs == nil {
-		t.Fatalf("%v %v", base, err)
+	base, verify, err := LoadSCTLS(&good)
+	if err != nil || len(base.Certificates) != 1 || base.RootCAs != nil || len(verify.Issuers) != 1 ||
+		verify.Issuers[0].Subject.CommonName != "test CA" || verify.Mode != sc.BACnetSCValidation {
+		t.Fatalf("%v %+v %v", base, verify, err)
+	}
+	if _, err := sc.TLSConfigWith(base, verify); err != nil {
+		t.Fatalf("TLSConfigWith: %v", err)
+	}
+	strict := good
+	strict.SCStrictX509 = true
+	if _, verify, err := LoadSCTLS(&strict); err != nil || verify.Mode != sc.StrictX509Validation {
+		t.Fatalf("--sc-strict-x509: %+v %v", verify, err)
+	}
+	// A bundle: every certificate is an issuer, other PEM blocks are skipped.
+	tmp := t.TempDir()
+	write := func(name string, parts ...[]byte) string {
+		t.Helper()
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, bytes.Join(parts, nil), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	keyPEM := read(c.node.Key)
+	bundle := good
+	bundle.TLSCA = write("bundle.pem", read(c.pki.CA), keyPEM, read(c.otherCA))
+	if _, verify, err := LoadSCTLS(&bundle); err != nil || len(verify.Issuers) != 2 || verify.Issuers[1].Subject.CommonName != "other CA" {
+		t.Fatalf("bundle: %+v %v", verify, err)
 	}
 	missing := filepath.Join(t.TempDir(), "missing.pem")
-	notPEM := filepath.Join(t.TempDir(), "x.pem")
-	if err := os.WriteFile(notPEM, []byte("not PEM"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	notPEM := write("x.pem", []byte("not PEM"))
+	empty := write("empty.pem")
+	keyOnly := write("key-only.pem", keyPEM)
+	broken := write("broken.pem", read(c.pki.CA), []byte("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"))
 	for name, tc := range map[string]struct {
 		mutate func(*config.SCCredentials)
 		code   string
 	}{
-		"no certificate file": {func(s *config.SCCredentials) { s.TLSCert = missing }, errs.CodeInputFileOpenFailed},
-		"no key file":         {func(s *config.SCCredentials) { s.TLSKey = missing }, errs.CodeInputFileOpenFailed},
-		"no CA file":          {func(s *config.SCCredentials) { s.TLSCA = missing }, errs.CodeInputFileOpenFailed},
-		"wrong key":           {func(s *config.SCCredentials) { s.TLSKey = c.hub.Key }, errs.CodeInvalidConfig},
-		"CA not PEM":          {func(s *config.SCCredentials) { s.TLSCA = notPEM }, errs.CodeInvalidConfig},
+		"no certificate file":      {func(s *config.SCCredentials) { s.TLSCert = missing }, errs.CodeInputFileOpenFailed},
+		"no key file":              {func(s *config.SCCredentials) { s.TLSKey = missing }, errs.CodeInputFileOpenFailed},
+		"no CA file":               {func(s *config.SCCredentials) { s.TLSCA = missing }, errs.CodeInputFileOpenFailed},
+		"wrong key":                {func(s *config.SCCredentials) { s.TLSKey = c.hub.Key }, errs.CodeInvalidConfig},
+		"CA not PEM":               {func(s *config.SCCredentials) { s.TLSCA = notPEM }, errs.CodeInvalidConfig},
+		"CA empty":                 {func(s *config.SCCredentials) { s.TLSCA = empty }, errs.CodeInvalidConfig},
+		"CA without a certificate": {func(s *config.SCCredentials) { s.TLSCA = keyOnly }, errs.CodeInvalidConfig},
+		"CA does not parse":        {func(s *config.SCCredentials) { s.TLSCA = broken }, errs.CodeInvalidConfig},
 	} {
 		cfg := good
 		tc.mutate(&cfg)
-		_, err := LoadSCTLS(&cfg)
+		_, _, err := LoadSCTLS(&cfg)
 		if errCode(err) != tc.code {
+			t.Errorf("%s: %v", name, err)
+		}
+		if tc.code == errs.CodeInvalidConfig && strings.Contains(name, "CA") && !strings.Contains(err.Error(), "--tls-ca "+cfg.TLSCA) {
+			t.Errorf("%s: the error does not name --tls-ca and the file: %v", name, err)
+		}
+		if name == "CA does not parse" && !strings.Contains(err.Error(), "certificate 2 does not parse") {
 			t.Errorf("%s: %v", name, err)
 		}
 		// The error names the files, never what is in them.
@@ -320,9 +362,12 @@ type hubRun struct {
 	uri     string
 }
 
-func runHub(t *testing.T, c *creds) *hubRun {
+func runHub(t *testing.T, c *creds, mods ...func(*config.SCHubRunConfig)) *hubRun {
 	t.Helper()
 	cfg := config.SCHubRunConfig{SCCredentials: c.credentials(c.hub, hubUUID)}
+	for _, m := range mods {
+		m(&cfg)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &hubRun{records: make(chan *types.SCHubRecord, 64), cancel: cancel, done: make(chan struct{})}
 	go func() {
@@ -374,7 +419,8 @@ func (h *hubRun) stop(t *testing.T) {
 	}
 }
 
-// A node connects to the hub function, and both describe the connection.
+// A node connects to the hub function, and both describe the connection. By default the
+// Hello option goes both ways (AB.2.3.1.2).
 func TestSCConnectAndHubRun(t *testing.T) {
 	c := newCreds(t)
 	h := runHub(t, c)
@@ -386,7 +432,7 @@ func TestSCConnectAndHubRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Hub != h.uri || res.Status != "primary" || !strings.HasPrefix(res.VMAC, "vmac:") || res.Peer == nil ||
-		res.Peer.DeviceUUID != hubUUID || res.Peer.Capabilities == nil || res.Peer.Capabilities.Hello ||
+		res.Peer.DeviceUUID != hubUUID || res.Peer.Capabilities == nil || !res.Peer.Capabilities.Hello || res.Peer.Capabilities.IdentityRelay ||
 		res.Peer.Certificate == nil || !strings.Contains(res.Peer.Certificate.Subject, "CN=hub") {
 		t.Fatalf("%+v %+v", res, res.Peer)
 	}
@@ -395,7 +441,7 @@ func TestSCConnectAndHubRun(t *testing.T) {
 	}
 	admitted := h.await(t, types.SCHubAdmitted)
 	if admitted.Peer == nil || admitted.Peer.VMAC != res.VMAC || admitted.Peer.DeviceUUID != nodeUUID || admitted.Connection == 0 ||
-		admitted.Peer.Capabilities == nil || admitted.Peer.Capabilities.Hello || !strings.Contains(admitted.Peer.Certificate.Subject, "CN=node") {
+		admitted.Peer.Capabilities == nil || !admitted.Peer.Capabilities.Hello || !strings.Contains(admitted.Peer.Certificate.Subject, "CN=node") {
 		t.Errorf("admitted: %+v %+v", admitted, admitted.Peer)
 	}
 	if closed := h.await(t, types.SCHubClosed); closed.Connection != admitted.Connection {
@@ -404,6 +450,86 @@ func TestSCConnectAndHubRun(t *testing.T) {
 	h.stop(t)
 	if h.err != nil || h.summary.Admitted != 1 || h.summary.Records < 3 || h.summary.Address == "" {
 		t.Errorf("summary %+v %v", h.summary, h.err)
+	}
+}
+
+// --sc-legacy-hello omits the Hello option: from the node's Connect-Request, or from the
+// hub function's Connect-Accept. The other side's Hello is still recorded.
+func TestSCLegacyHello(t *testing.T) {
+	c := newCreds(t)
+	for _, tc := range []struct {
+		name                  string
+		nodeLegacy, hubLegacy bool
+	}{
+		{"legacy node, default hub", true, false},
+		{"default node, legacy hub", false, true},
+		{"legacy node, legacy hub", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := runHub(t, c, func(cfg *config.SCHubRunConfig) { cfg.SCLegacyHello = tc.hubLegacy })
+			cfg := config.SCConnectConfig{SCConfig: c.nodeAt(h.uri)}
+			cfg.SCLegacyHello = tc.nodeLegacy
+			res, err := SCConnect(t.Context(), &cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Peer.Capabilities == nil || res.Peer.Capabilities.Hello != !tc.hubLegacy {
+				t.Errorf("the node recorded %+v of the hub", res.Peer.Capabilities)
+			}
+			admitted := h.await(t, types.SCHubAdmitted)
+			if admitted.Peer.Capabilities == nil || admitted.Peer.Capabilities.Hello != !tc.nodeLegacy {
+				t.Errorf("the hub recorded %+v of the node", admitted.Peer.Capabilities)
+			}
+		})
+	}
+}
+
+// The default verification (AB.7.4) accepts a peer whose issuer certificate has expired;
+// --sc-strict-x509 refuses it, in both roles.
+func TestSCStrictX509(t *testing.T) {
+	c := newCreds(t)
+	old, err := sctest.NewValidity(t.TempDir(), "old", time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleHub, err := old.Valid("hub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleNode, err := old.Valid("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both CA certificates, the expired one among them.
+	var cas []byte
+	for _, ca := range []string{c.pki.CA, old.CA} {
+		b, err := os.ReadFile(ca)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cas = append(cas, b...)
+	}
+	bundle := filepath.Join(t.TempDir(), "cas.pem")
+	if err := os.WriteFile(bundle, cas, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, strict := range []bool{false, true} {
+		// The node verifies a hub whose issuer certificate expired.
+		h := runHub(t, c, func(cfg *config.SCHubRunConfig) { cfg.TLSCert, cfg.TLSKey = staleHub.Cert, staleHub.Key })
+		cfg := config.SCConnectConfig{SCConfig: c.nodeAt(h.uri)}
+		cfg.TLSCA, cfg.SCStrictX509 = bundle, strict
+		_, err := SCConnect(t.Context(), &cfg, nil)
+		if (strict && errCode(err) != errs.CodeSCPeerCertificate) || (!strict && err != nil) {
+			t.Errorf("node, strict %v: %v", strict, err)
+		}
+		// The hub function verifies a node whose issuer certificate expired.
+		h = runHub(t, c, func(cfg *config.SCHubRunConfig) { cfg.TLSCA, cfg.SCStrictX509 = bundle, strict })
+		cfg = config.SCConnectConfig{SCConfig: c.nodeAt(h.uri)}
+		cfg.TLSCert, cfg.TLSKey = staleNode.Cert, staleNode.Key
+		_, err = SCConnect(t.Context(), &cfg, nil)
+		if (strict && errCode(err) != errs.CodeSCRefused) || (!strict && err != nil) {
+			t.Errorf("hub, strict %v: %v", strict, err)
+		}
 	}
 }
 

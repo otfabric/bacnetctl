@@ -33,7 +33,7 @@ BACnet/IP carries no authentication and no encryption: anyone who can reach a de
 With `--sc-hub` bacnetctl runs over BACnet Secure Connect: TLS 1.3 with mutual authentication through a hub function (go-bacnet's `sc` and `scws`). What it protects depends on the credentials:
 
 - **The private key** (`--tls-key`) is read from its file and never printed, logged or put in an error message. Keep the file readable by its owner only
-- **`--tls-ca`** decides whom bacnetctl trusts: a peer whose certificate is signed directly by one of those CA certificates is accepted. Use the CA of the site, not a shared or test CA
+- **`--tls-ca`** decides whom bacnetctl trusts: a peer whose certificate is valid and signed directly by one of those issuer certificates is accepted, as ANSI/ASHRAE 135-2024 AB.7.4 asks. Nothing else of the issuer certificate is checked: an expired issuer certificate, or one without the CA flag, still admits the peers it signed. Remove an issuer you no longer trust from the file. `--sc-strict-x509` adds Go's chain validation (issuer validity, CA flag, key usage, name constraints) as hardening. A peer certificate signed with MD5 or SHA-1 is refused in both modes (RFC 8446 §4.4.2.4). Use the CA of the site, not a shared or test CA
 - **`sc hub run`** admits every node whose certificate its CA signed, and forwards their messages to every other node. It is for tests: keep it on loopback (its default) or a test network, with a test CA
 - A peer's address, certificate subject and other text it sends are printed as they arrive in JSON, and with control characters escaped in text and table output
 

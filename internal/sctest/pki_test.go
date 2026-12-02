@@ -42,6 +42,11 @@ func TestPKI(t *testing.T) {
 	if err != nil || expired.Cert == f.Cert {
 		t.Fatalf("%v %v", expired, err)
 	}
+	// An expired CA certificate.
+	old, err := NewValidity(dir, "old", time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
+	if err != nil || old.caCert.NotAfter.After(time.Now()) {
+		t.Fatalf("%+v %v", old, err)
+	}
 	// Files that cannot be written.
 	if _, err := New(filepath.Join(dir, "missing"), "x"); err == nil {
 		t.Error("New in a missing directory")
