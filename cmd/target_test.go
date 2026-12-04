@@ -91,13 +91,15 @@ func iAmRouter(t *testing.T, network uint16) []byte {
 // an empty result).
 func TestTargetListsOnlyItsOwnAnswers(t *testing.T) {
 	t.Run("discover", func(t *testing.T) {
-		silent := targetAndNeighbour(t, iAm(t, 777), nil)
+		// The neighbour's instance has seven digits, so that it cannot appear in the
+		// target's address (127.0.0.1 and a port of at most five digits) that the text names.
+		silent := targetAndNeighbour(t, iAm(t, 4194302), nil)
 		var res types.DiscoverResult
 		run(t, "discover", "--target", silent, "--local-port", "0", "--wait", "1000", "--format", "json").want(t, 0).decode(t, &res)
 		if res.Mode != "unicast" || res.Target != silent || res.Count != 0 || len(res.Devices) != 0 {
 			t.Errorf("a target that does not answer: %+v", res)
 		}
-		run(t, "discover", "--target", silent, "--local-port", "0", "--wait", "1000").want(t, 0).has(t, "0 devices found").lacks(t, "777")
+		run(t, "discover", "--target", silent, "--local-port", "0", "--wait", "1000").want(t, 0).has(t, "0 devices found").lacks(t, "4194302")
 
 		live := targetAndNeighbour(t, iAm(t, 777), iAm(t, 4321))
 		res = types.DiscoverResult{}
