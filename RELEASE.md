@@ -1,5 +1,26 @@
 # bacnetctl Releases
 
+## v0.14.3
+
+**Date:** 2026-12-05
+**Previous release:** v0.14.2
+
+Moves to go-bacnet v0.25.0 (was v0.24.0); go-bacnet/scws stays at v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Changed
+
+- go-bacnet v0.25.0:
+  - `sc connect` and the other BACnet/SC commands: the node opens and verifies its hub connection within `--sc-connect-wait` plus 100 ms. A Dialer or Conn method that has not returned by then refuses the connection. bacnetctl's Dialer is `scws.Dialer`, which watches its context, so its connections are made as before.
+  - `sc hub`: connections over the hub's connection limit are aborted by a closer of their own rather than by the accept loop. When 64 of them already wait to be aborted, the next is left open and its `limit` record has no remote address.
+  - `server run`: a source's share of the request workers is capped at all workers but one. bacnetctl sets no share, so its default share (one of the 4 workers) does not change.
+  - bacnetctl sets no client `Authorizer`, no `VerifyOptions.Revoked` and no hub `Admit`, and calls no `Close` from a callback, so the other changes of v0.25.0 do not apply to it.
+
+### Tests
+
+- The existing suite runs against go-bacnet v0.25.0. No test changed.
+
+---
+
 ## v0.14.2
 
 **Date:** 2026-12-05
