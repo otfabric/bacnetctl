@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/otfabric/bacnetctl/internal/buildinfo"
@@ -143,6 +144,9 @@ func Execute() int {
 // Run executes bacnetctl with args, writing to stdout and stderr, and returns the exit
 // code. It is Execute without the process: what the tests drive.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	// go-bacnet writes its debug log and BACnet/SC facts on goroutines of its own while the
+	// command writes its own lines: one lock keeps them whole, whatever stderr is.
+	stderr = &lockedWriter{w: stderr}
 	root, err := buildRoot()
 	if err != nil {
 		return runner.RenderFatal(usageInvocation(args), err, stdout, stderr, false)
@@ -210,4 +214,16 @@ func usageError(err error) error {
 		return err
 	}
 	return errs.New(errs.KindUsage, errs.CodeInvalidInput, err.Error(), err)
+}
+
+// lockedWriter makes the writes of several goroutines to w one at a time.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

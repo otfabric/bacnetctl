@@ -453,6 +453,53 @@ func TestSCConnectAndHubRun(t *testing.T) {
 	}
 }
 
+// lockedBuffer is a debug or log output that the command and the library's goroutines
+// write at the same time, as os.Stderr allows.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// slowWriter holds each write that reports an admission, as a debug output that is slow
+// to take a line does.
+type slowWriter struct{ lockedBuffer }
+
+func (w *slowWriter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("admitted")) {
+		time.Sleep(300 * time.Millisecond)
+	}
+	return w.lockedBuffer.Write(p)
+}
+
+// The node delivers its facts on a goroutine of its own: with the debug output slow to take
+// the admission, the connection is still known once the node is connected.
+func TestSCConnectWithASlowDebugOutput(t *testing.T) {
+	c := newCreds(t)
+	h := runHub(t, c)
+	cfg := config.SCConnectConfig{SCConfig: c.nodeAt(h.uri)}
+	cfg.Debug = true
+	var debug slowWriter
+	res, err := SCConnect(t.Context(), &cfg, &debug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Hub != h.uri || res.Peer == nil || res.Peer.DeviceUUID != hubUUID {
+		t.Fatalf("%+v %+v", res, res.Peer)
+	}
+}
+
 // --sc-legacy-hello omits the Hello option: from the node's Connect-Request, or from the
 // hub function's Connect-Accept. The other side's Hello is still recorded.
 func TestSCLegacyHello(t *testing.T) {
@@ -679,7 +726,7 @@ func TestSCWatch(t *testing.T) {
 	}
 	// Once more changes nothing.
 	w.observe(sc.Fact{Kind: sc.FactRefused, Conn: sc.ConnInfo{URI: "wss://a/"}, Err: sc.ErrConnectWait})
-	if _, refused := w.state(); !errors.Is(refused, sc.ErrConnectWait) {
+	if refused := w.lastRefusal(); !errors.Is(refused, sc.ErrConnectWait) {
 		t.Errorf("refused: %v", refused)
 	}
 }
@@ -768,8 +815,9 @@ func TestSCClientAndServer(t *testing.T) {
 	if _, err := DeviceInfo(t.Context(), &config.DeviceConfig{ConnConfig: config.ConnConfig{SocketConfig: sock, Device: "10.0.0.1"}}, nil); errCode(err) != errs.CodeInvalidAddress {
 		t.Errorf("IP device over BACnet/SC: %v", err)
 	}
-	// Open over BACnet/SC: the session knows its hub, and --debug says so.
-	var debug bytes.Buffer
+	// Open over BACnet/SC: the session knows its hub, and --debug says so. The node's
+	// debug lines come from its own goroutine.
+	var debug lockedBuffer
 	dsock := sock
 	dsock.Debug = true
 	s, err := Open(t.Context(), &dsock, &debug)

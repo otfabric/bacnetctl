@@ -1,5 +1,24 @@
 # bacnetctl Releases
 
+## v0.14.1
+
+**Date:** 2026-12-05
+**Previous release:** v0.14.0
+
+Moves to go-bacnet v0.23.0 (was v0.22.0); go-bacnet/scws stays at v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Changed
+
+- go-bacnet v0.23.0, which fixes [GHSA-p575-642r-43pv](https://github.com/otfabric/go-bacnet/security-advisories/GHSA-p575-642r-43pv) and [GHSA-xj4m-vqcp-xvc8](https://github.com/otfabric/go-bacnet/security-advisories/GHSA-xj4m-vqcp-xvc8) (`server run`) and [GHSA-m2rx-3gjv-4fq3](https://github.com/otfabric/go-bacnet/security-advisories/GHSA-m2rx-3gjv-4fq3) (the BACnet/SC commands and `sc hub run`). The library runs the application's observers, diagnostic functions and log handlers off the goroutines that read from the network or keep time, and bounds `Poll`, `EvaluateEvents` and the hub's `Admit`. bacnetctl's callbacks only queue records, so their output is unchanged.
+- **The BACnet/SC commands read the hub connection from the node.** go-bacnet v0.23.0 delivers a node's facts on a goroutine of its own, so the admission fact may arrive after `WaitConnected` returns. The commands now read the connection with `Node.Connection` instead of the fact their observer recorded.
+- **stderr is written one line at a time.** The library's debug log and BACnet/SC facts are now written from the library's own goroutines while the command writes its lines; one lock keeps each write whole.
+
+### Tests
+
+- `internal/bac/sc_test.go`: `TestSCConnectWithASlowDebugOutput`: with a debug output that holds the admission fact for 300 ms, `sc connect` still reports the hub and its peer once the node is connected.
+
+---
+
 ## v0.14.0
 
 **Date:** 2026-12-05

@@ -3,8 +3,8 @@ github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6p
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/otfabric/go-bacnet v0.22.0 h1:QpW2JhjYWEgW4CU/2w3ZxDfzExjTvm5qehyb9IHoG/E=
-github.com/otfabric/go-bacnet v0.22.0/go.mod h1:0Kd5QJ0o7uo+hpOGzeYyXL+1LPK3RKQETI3cjGR3Nts=
+github.com/otfabric/go-bacnet v0.23.0 h1:oPpxgEVPTiLZk0WoFwVhvcZRH1aguIbOkme83i6AjYY=
+github.com/otfabric/go-bacnet v0.23.0/go.mod h1:0Kd5QJ0o7uo+hpOGzeYyXL+1LPK3RKQETI3cjGR3Nts=
 github.com/otfabric/go-bacnet/scws v0.6.0 h1:YA+tqZStg38RIJ1MQKAseqRTxscLa4SBYos2cXm17ko=
 github.com/otfabric/go-bacnet/scws v0.6.0/go.mod h1:txLsTZvogzhesbh7AHV4AWzc3ExnVDzPcbthaxdWb7g=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
