@@ -3,10 +3,10 @@ github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6p
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/otfabric/go-bacnet v0.20.0 h1:lv72W6XSzrYjTqIxszuZnwJ5inTm4d42FYAx8EMS8jk=
-github.com/otfabric/go-bacnet v0.20.0/go.mod h1:0Kd5QJ0o7uo+hpOGzeYyXL+1LPK3RKQETI3cjGR3Nts=
-github.com/otfabric/go-bacnet/scws v0.3.0 h1:PV2IUZTBuePPazXnKEbHmHckqg8vJGpsdF8qKk0fdXk=
-github.com/otfabric/go-bacnet/scws v0.3.0/go.mod h1:7SNH9NAJLJiW31f2Xi/f9VdQNTdOiqfpkNcNSk+V7Gc=
+github.com/otfabric/go-bacnet v0.22.0 h1:QpW2JhjYWEgW4CU/2w3ZxDfzExjTvm5qehyb9IHoG/E=
+github.com/otfabric/go-bacnet v0.22.0/go.mod h1:0Kd5QJ0o7uo+hpOGzeYyXL+1LPK3RKQETI3cjGR3Nts=
+github.com/otfabric/go-bacnet/scws v0.6.0 h1:YA+tqZStg38RIJ1MQKAseqRTxscLa4SBYos2cXm17ko=
+github.com/otfabric/go-bacnet/scws v0.6.0/go.mod h1:txLsTZvogzhesbh7AHV4AWzc3ExnVDzPcbthaxdWb7g=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
