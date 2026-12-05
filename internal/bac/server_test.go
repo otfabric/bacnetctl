@@ -262,7 +262,7 @@ func TestServeDurationAndQueue(t *testing.T) {
 	cfg := config.ServerRunConfig{MaxAPDU: DefaultServerMaxAPDU, Listen: "127.0.0.1", Port: "0", Duration: 1, Debug: true}
 	var mu sync.Mutex
 	var got []*types.ServerRecord
-	var log strings.Builder
+	var log lockedBuffer // the server's logger writes on its own goroutine
 	sum, err := Serve(t.Context(), &cfg, "", &log, func(r *types.ServerRecord) error {
 		mu.Lock()
 		defer mu.Unlock()

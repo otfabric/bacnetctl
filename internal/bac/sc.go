@@ -260,17 +260,17 @@ func parseIssuers(path string, b []byte) ([]*x509.Certificate, error) {
 	return out, nil
 }
 
-// scWatch keeps what a node's facts say about its hub connection: the hub it was admitted
-// by, and why the last attempt failed. failed is closed once every hub function has
-// refused the node or could not be reached: the node would only try again after its
-// reconnect timeout, longer than a command waits.
+// scWatch keeps what a node's facts say about its hub connection: why the last attempt
+// failed. The node delivers its facts on a goroutine of its own, so the hub connection
+// itself is read from the node (Node.Connection) once WaitConnected returns. failed is
+// closed once every hub function has refused the node or could not be reached: the node
+// would only try again after its reconnect timeout, longer than a command waits.
 type scWatch struct {
-	mu       sync.Mutex
-	admitted *sc.ConnInfo
-	refused  error
-	pending  map[string]bool
-	failed   chan struct{}
-	logw     io.Writer
+	mu      sync.Mutex
+	refused error
+	pending map[string]bool
+	failed  chan struct{}
+	logw    io.Writer
 }
 
 func newSCWatch(c *config.SCConfig, logw io.Writer) *scWatch {
@@ -285,9 +285,6 @@ func (w *scWatch) observe(f sc.Fact) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch f.Kind {
-	case sc.FactAdmitted:
-		c := f.Conn
-		w.admitted = &c
 	case sc.FactRefused:
 		w.refused = f.Err
 		// A duplicate VMAC is retried at once with a new one (AB.6.2.2).
@@ -312,10 +309,10 @@ func (w *scWatch) observe(f sc.Fact) {
 	}
 }
 
-func (w *scWatch) state() (*sc.ConnInfo, error) {
+func (w *scWatch) lastRefusal() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.admitted, w.refused
+	return w.refused
 }
 
 // SCConnectWait is the connect wait of a --sc-connect-wait value in milliseconds.
@@ -363,16 +360,19 @@ func OpenNode(ctx context.Context, c *config.SCConfig, debugw io.Writer) (*sc.No
 		case <-wctx.Done():
 		}
 	}()
-	if err := node.WaitConnected(wctx); err != nil {
+	// The node delivers FactAdmitted on a goroutine of its own, possibly after WaitConnected
+	// returned: the hub connection is read from the node. One that ended meanwhile counts as
+	// not connected.
+	err = node.WaitConnected(wctx)
+	hub, connected := node.Connection()
+	if err != nil || !connected {
 		_ = node.Close()
 		if ctx.Err() != nil {
 			return nil, sc.ConnInfo{}, WrapError(ctx.Err())
 		}
-		_, refused := w.state()
-		return nil, sc.ConnInfo{}, scConnectError(c.SCHub, wait, refused)
+		return nil, sc.ConnInfo{}, scConnectError(c.SCHub, wait, w.lastRefusal())
 	}
-	hub, _ := w.state()
-	return node, *hub, nil
+	return node, hub, nil
 }
 
 // scConnectError classifies why no hub connection was established within wait.
