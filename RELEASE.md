@@ -1,5 +1,30 @@
 # bacnetctl Releases
 
+## v0.14.2
+
+**Date:** 2026-12-05
+**Previous release:** v0.14.1
+
+Moves to go-bacnet v0.24.0 (was v0.23.0); go-bacnet/scws stays at v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Security
+
+- **go-bacnet v0.24.0 fixes [GHSA-7qfr-8qf6-7c7v](https://github.com/otfabric/go-bacnet/security/advisories/GHSA-7qfr-8qf6-7c7v)** (go-bacnet 0.6.0 to 0.23.0). bacnetctl v0.4.0 to v0.14.1 embed an affected go-bacnet. In `server run`, one peer whose requests met a slow hook or `Authorizer` could hold every request worker, and other peers' confirmed requests were dropped. bacnetctl's own hooks only queue a record and it sets no `Authorizer`, so its configuration does not meet the condition; the fix applies regardless.
+- **go-bacnet v0.24.0 fixes [GHSA-44xh-mwgx-wh5p](https://github.com/otfabric/go-bacnet/security/advisories/GHSA-44xh-mwgx-wh5p)** (go-bacnet 0.21.1 to 0.23.0). bacnetctl v0.14.0 and v0.14.1 embed an affected go-bacnet. In `server run` with a BBMD, one source whose BBMD, network layer or route decisions were slow delayed every other source's link-layer work by its whole share. bacnetctl sets no `Authorizer` or route decision, and its BBMD is go-bacnet's own; the fix applies regardless.
+
+### Changed
+
+- go-bacnet v0.24.0. In `server run`:
+  - The requests of one source (one IPv4 address, or one IPv6 /64) run on one of the 4 request workers at a time; its other requests wait, while the other workers serve other sources.
+  - The sources are served in turn, by the workers and by the BBMD's link-layer work.
+  - A hook is waited for until the request's deadline at most. bacnetctl's hooks return at once, so its answers do not change.
+
+### Tests
+
+- The existing suite runs against go-bacnet v0.24.0. No test changed.
+
+---
+
 ## v0.14.1
 
 **Date:** 2026-12-05
