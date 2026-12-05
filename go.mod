@@ -3,8 +3,8 @@ module github.com/otfabric/bacnetctl
 go 1.26
 
 require (
-	github.com/otfabric/go-bacnet v0.20.0
-	github.com/otfabric/go-bacnet/scws v0.3.0
+	github.com/otfabric/go-bacnet v0.22.0
+	github.com/otfabric/go-bacnet/scws v0.6.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )

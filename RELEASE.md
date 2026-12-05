@@ -1,5 +1,27 @@
 # bacnetctl Releases
 
+## v0.14.0
+
+**Date:** 2026-12-05
+**Previous release:** v0.13.0
+
+Moves to go-bacnet v0.22.0 (was v0.20.0) and go-bacnet/scws v0.6.0 (was v0.3.0). This picks up the fixes of go-bacnet v0.21.0, v0.21.1 and v0.22.0 and the bounded openings of scws v0.5.0 and v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Breaking
+
+- **`sc hub run` limits connections in their opening.** With scws v0.5.0 and v0.6.0, the hub function's listener has at most 64 connections in their opening (TCP accept to completed WebSocket upgrade) at a time, and at most 8 of them from one source address. A connection beyond either limit is closed at once. The TLS handshake and the upgrade request of one connection together take at most the handshake timeout. Established connections are not affected. Who notices: more than 8 nodes behind one address that connect to `sc hub run` at the same moment. Those beyond the limit fail and reconnect.
+
+### Changed
+
+- go-bacnet v0.22.0. `server run`, the client commands, and the BACnet/SC node and hub stop waiting at shutdown for code that does not return. bacnetctl's own callbacks only queue records, so their output is unchanged. go-bacnet v0.21.0 and v0.21.1 run `server run`'s BBMD and link-layer decisions off the receive loop, and give one source at most 8 of the 64 places of that queue.
+- go-bacnet/scws v0.6.0. See Breaking.
+
+### Tests
+
+- The existing suite runs against go-bacnet v0.22.0 and scws v0.6.0. No test changed.
+
+---
+
 ## v0.13.0
 
 **Date:** 2026-12-02
