@@ -1,5 +1,17 @@
 # bacnetctl Releases
 
+## v0.14.5
+
+**Date:** 2026-12-23
+**Previous release:** v0.14.4
+
+Moves to go-bacnet v0.27.0 (was v0.26.0); go-bacnet/scws stays at v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Changed
+
+- go-bacnet v0.27.0, for `server run` with a BBMD: the device's own broadcasts are sent on the local network before they are forwarded to the peers and foreign devices, and one call into the BBMD takes at most the APDU timeout and 100 ms. bacnetctl uses the library's BBMD, which does not wait for anything but the network.
+
+---
 ## v0.14.4
 
 **Date:** 2026-12-23
