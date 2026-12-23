@@ -1,5 +1,21 @@
 # bacnetctl Releases
 
+## v0.14.4
+
+**Date:** 2026-12-23
+**Previous release:** v0.14.3
+
+Moves to go-bacnet v0.26.0 (was v0.25.0); go-bacnet/scws stays at v0.6.0. Commands, flags, exit codes and JSON output are unchanged.
+
+### Changed
+
+- go-bacnet v0.26.0:
+  - BACnet/SC: closing a node whose hub does not answer takes at most 5 s (was up to 15 s).
+  - `sc connect` and `sc hub`: when records come faster than they are written, repeated facts (malformed frames, limits, NAKs) no longer take the places of the records about connections and decisions.
+  - `server run`: bacnetctl's objects have no functions of their own and it sets no observer in the server, so the new bounds on application objects do not reach it.
+- The repository follows otfabric/engineering policy 1.11 (was 1.9).
+
+---
 ## v0.14.3
 
 **Date:** 2026-12-05
