@@ -179,3 +179,26 @@ func TestRenderFatal(t *testing.T) {
 		t.Errorf("stdout fails: code %d, stderr %q", code, stderr.String())
 	}
 }
+
+// Text a peer sent acts on no terminal: the message and the causes are escaped on stderr,
+// and JSON keeps the message as it is.
+func TestRenderFatalEscapes(t *testing.T) {
+	cause := errors.New("cause\x1b[2J\r\nerror: forged")
+	typed := errs.New(errs.KindTransport, errs.CodeSCRefused, "refused: \x1b]0;t\a\u202e", cause)
+	want := `error: refused: \x1b]0;t\a\u202e` + "\n" + `cause: cause\x1b[2J\r\nerror: forged` + "\n"
+	var stdout, stderr bytes.Buffer
+	RenderFatal(&Invocation{}, typed, &stdout, &stderr, true)
+	if stderr.String() != want {
+		t.Errorf("text: %q, want %q", stderr.String(), want)
+	}
+	inv := &Invocation{}
+	inv.SetOutputFormat(format.FormatJSON)
+	stderr.Reset()
+	RenderFatal(inv, typed, &stdout, &stderr, true)
+	if _, causes, _ := strings.Cut(want, "\n"); stderr.String() != causes {
+		t.Errorf("json: %q, want %q", stderr.String(), causes)
+	}
+	if !strings.Contains(stdout.String(), `"message": "refused: \u001b]0;t\u0007`+"\u202e") {
+		t.Errorf("json message: %s", stdout.String())
+	}
+}

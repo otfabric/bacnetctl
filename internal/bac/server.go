@@ -450,7 +450,7 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 		return summary, err
 	}
 	if err := s.IAm(); err != nil && cfg.Debug && logw != nil {
-		_, _ = fmt.Fprintf(logw, "debug: the I-Am broadcast was not sent: %v\n", err)
+		_, _ = fmt.Fprintf(logw, "debug: the I-Am broadcast was not sent: %s\n", types.TerminalSafe(err.Error()))
 	}
 
 	stop, cancel := stopTimer(cfg.Duration)

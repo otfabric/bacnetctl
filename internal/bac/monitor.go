@@ -177,8 +177,8 @@ func Monitor(ctx context.Context, cfg *config.MonitorConfig, args []string, logw
 		close(done)
 		for i, sub := range subs {
 			if err := sub.Close(); err != nil && logw != nil {
-				_, _ = fmt.Fprintf(logw, "warning: the subscription to %s could not be cancelled (%v); it ends with its lifetime of %d s\n",
-					ObjectName(req.Objects[i]), WrapError(err), opts.Lifetime)
+				_, _ = fmt.Fprintf(logw, "warning: the subscription to %s could not be cancelled (%s); it ends with its lifetime of %d s\n",
+					ObjectName(req.Objects[i]), types.TerminalSafe(WrapError(err).Error()), opts.Lifetime)
 			}
 		}
 		wg.Wait()
@@ -203,7 +203,7 @@ func Monitor(ctx context.Context, cfg *config.MonitorConfig, args []string, logw
 			defer wg.Done()
 			forwardCOV(sub.Events(), events, done, func(err error) {
 				if logw != nil {
-					_, _ = fmt.Fprintf(logw, "warning: %s: renewing the subscription failed: %v\n", ObjectName(id), WrapError(err))
+					_, _ = fmt.Fprintf(logw, "warning: %s: renewing the subscription failed: %s\n", ObjectName(id), types.TerminalSafe(WrapError(err).Error()))
 				}
 			})
 		}(id)

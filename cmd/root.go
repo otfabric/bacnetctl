@@ -201,7 +201,7 @@ func buildRoot() (root *cobra.Command, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			msg := strings.TrimPrefix(fmt.Sprint(r), "bacnetctl: ")
-			err = errs.InvalidInput(errs.CodeInvalidInput, msg, nil)
+			err = errs.InvalidInput(errs.CodeInvalidInput, oneLine(msg), nil)
 		}
 	}()
 	return NewRootCmd(), nil
@@ -213,7 +213,28 @@ func usageError(err error) error {
 	if _, ok := errs.As(err); ok {
 		return err
 	}
-	return errs.New(errs.KindUsage, errs.CodeInvalidInput, err.Error(), err)
+	return errs.New(errs.KindUsage, errs.CodeInvalidInput, oneLine(err.Error()), err)
+}
+
+// oneLine joins the lines of a message of Cobra (its suggestions for an unknown command) or
+// of several malformed environment variables: an error is one line on stderr, where a line
+// feed inside a message is escaped.
+func oneLine(msg string) string {
+	var b strings.Builder
+	for line := range strings.Lines(msg) {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		switch {
+		case b.Len() == 0:
+		case strings.HasSuffix(b.String(), "?"):
+			b.WriteByte(' ')
+		default:
+			b.WriteString("; ")
+		}
+		b.WriteString(line)
+	}
+	return b.String()
 }
 
 // lockedWriter makes the writes of several goroutines to w one at a time.

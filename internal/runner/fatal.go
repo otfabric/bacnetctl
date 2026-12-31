@@ -35,9 +35,12 @@ func fatalExitCode(err error) int {
 	return errs.ExitInternal
 }
 
+// writeFatalText writes the message on one line. It can hold text a peer sent (the Error
+// Details of a BACnet/SC hub, a name in a certificate), so it is escaped for the terminal;
+// the JSON error object keeps it as it is.
 func writeFatalText(w io.Writer, err error, debug bool) {
 	info := errorInfoFromErr(err)
-	_, _ = fmt.Fprintf(w, "error: %s\n", info.Message)
+	_, _ = fmt.Fprintf(w, "error: %s\n", types.TerminalSafe(info.Message))
 	if debug {
 		writeCauseChain(w, err)
 	}
@@ -85,8 +88,9 @@ func errorInfoFromErr(err error) types.ErrorInfo {
 	}
 }
 
+// writeCauseChain writes the causes of err, each on one line and escaped as the message is.
 func writeCauseChain(w io.Writer, err error) {
 	for c := errors.Unwrap(err); c != nil; c = errors.Unwrap(c) {
-		_, _ = fmt.Fprintf(w, "cause: %v\n", c)
+		_, _ = fmt.Fprintf(w, "cause: %s\n", types.TerminalSafe(c.Error()))
 	}
 }
