@@ -179,3 +179,46 @@ func TestRenderFatal(t *testing.T) {
 		t.Errorf("stdout fails: code %d, stderr %q", code, stderr.String())
 	}
 }
+
+// Text a peer sent acts on no terminal: the message and the causes are escaped on stderr,
+// and JSON keeps the message as it is.
+func TestRenderFatalEscapes(t *testing.T) {
+	cause := errors.New("cause\x1b[2J\r\nerror: forged")
+	typed := errs.New(errs.KindTransport, errs.CodeSCRefused, "refused: \x1b]0;t\a\u202e", cause)
+	want := `error: refused: \x1b]0;t\a\u202e` + "\n" + `cause: cause\x1b[2J\r\nerror: forged` + "\n"
+	var stdout, stderr bytes.Buffer
+	RenderFatal(&Invocation{}, typed, &stdout, &stderr, true)
+	if stderr.String() != want {
+		t.Errorf("text: %q, want %q", stderr.String(), want)
+	}
+	inv := &Invocation{}
+	inv.SetOutputFormat(format.FormatJSON)
+	stderr.Reset()
+	RenderFatal(inv, typed, &stdout, &stderr, true)
+	if _, causes, _ := strings.Cut(want, "\n"); stderr.String() != causes {
+		t.Errorf("json: %q, want %q", stderr.String(), causes)
+	}
+	if !strings.Contains(stdout.String(), `"message": "refused: \u001b]0;t\u0007`+"\u202e") {
+		t.Errorf("json message: %s", stdout.String())
+	}
+}
+
+// The lines of a message about the invocation are joined on stderr, in the causes too, and
+// kept in JSON.
+func TestRenderFatalJoinsLines(t *testing.T) {
+	msg := "unknown command \"x\"\n\nDid you mean this?\n\ty\n"
+	for _, kind := range []errs.Kind{errs.KindUsage, errs.KindInvalidInput} {
+		err := errs.New(kind, errs.CodeInvalidInput, msg, errors.New("a\nb"))
+		var stdout, stderr bytes.Buffer
+		RenderFatal(&Invocation{}, err, &stdout, &stderr, true)
+		if want := "error: unknown command \"x\"; Did you mean this? y\ncause: a; b\n"; stderr.String() != want {
+			t.Errorf("%s: %q, want %q", kind, stderr.String(), want)
+		}
+		inv := &Invocation{}
+		inv.SetOutputFormat(format.FormatJSON)
+		RenderFatal(inv, err, &stdout, &stderr, false)
+		if !strings.Contains(stdout.String(), `\n\nDid you mean this?\n\ty\n"`) {
+			t.Errorf("%s: JSON %s", kind, stdout.String())
+		}
+	}
+}

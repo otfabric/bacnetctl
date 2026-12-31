@@ -36,10 +36,21 @@ func WrapError(err error) error {
 			why = "it was interrupted before the acknowledgement arrived"
 		} else if errors.Is(err, bacnet.ErrClosed) {
 			why = "the socket was closed before the acknowledgement arrived"
+		} else if errors.Is(err, bacnet.ErrProtocolViolation) || errors.Is(err, bacnet.ErrMalformed) {
+			why = "the answer cannot be used"
 		}
-		return errs.New(errs.KindTimeout, errs.CodeOutcomeUnknown, fmt.Sprintf(
+		var remote *errs.Remote
+		if abort, ok := errors.AsType[*bacnet.AbortError](err); ok {
+			// A device also aborts after it carried the request out, in full or in part.
+			name := bacnet.AbortReasonName(abort.Reason)
+			why = "the device aborted it: " + name
+			remote = &errs.Remote{PDU: "abort", Reason: name, ReasonID: &abort.Reason}
+		}
+		e := errs.New(errs.KindTimeout, errs.CodeOutcomeUnknown, fmt.Sprintf(
 			"outcome unknown: the %s request was sent, but %s. The device may or may not have carried it out; "+
 				"it was not sent again. Read the value back before you repeat it", unknown.Operation, why), err)
+		e.Remote = remote
+		return e
 	}
 	var (
 		wpm    *service.WritePropertyMultipleError

@@ -287,10 +287,11 @@ func checkFields(o map[string]json.RawMessage) error {
 }
 
 // Build makes the Device of the file. Nothing is served yet.
-func (df *DeviceFile) Build() (*object.Device, error) { return df.build(nil) }
+func (df *DeviceFile) Build() (*object.Device, error) { return df.build(nil, false) }
 
-// build is Build with created called for every object a client creates.
-func (df *DeviceFile) build(created func(bacnet.ObjectIdentifier)) (*object.Device, error) {
+// build is Build with created called for every object a client creates. With readOnly the
+// creatable types are checked and none can be created.
+func (df *DeviceFile) build(created func(bacnet.ObjectIdentifier), readOnly bool) (*object.Device, error) {
 	if df.DeviceName == "" {
 		return nil, errors.New("device_name is empty")
 	}
@@ -352,7 +353,7 @@ func (df *DeviceFile) build(created func(bacnet.ObjectIdentifier)) (*object.Devi
 			return nil, fmt.Errorf("%s: %w", where, objectError(err))
 		}
 	}
-	if err := df.applyLifecycle(dev, created); err != nil {
+	if err := df.applyLifecycle(dev, created, readOnly); err != nil {
 		return nil, fmt.Errorf("object_lifecycle: %w", err)
 	}
 	return dev, nil
@@ -380,7 +381,7 @@ func setDeletable(o object.Object) {
 	}
 }
 
-func (df *DeviceFile) applyLifecycle(dev *object.Device, created func(bacnet.ObjectIdentifier)) error {
+func (df *DeviceFile) applyLifecycle(dev *object.Device, created func(bacnet.ObjectIdentifier), readOnly bool) error {
 	lc := df.ObjectLifecycle
 	if lc == nil {
 		return nil
@@ -393,7 +394,9 @@ func (df *DeviceFile) applyLifecycle(dev *object.Device, created func(bacnet.Obj
 		if !slices.Contains(creatable, t) {
 			return fmt.Errorf("creatable type %s: bacnetctl can create %s", ObjectTypeName(t), creatableNames())
 		}
-		dev.RegisterFactory(t, factory(t, created))
+		if !readOnly {
+			dev.RegisterFactory(t, factory(t, created))
+		}
 	}
 	find := func(what string, r ObjectRefEntry) (object.Object, error) {
 		t, err := ParseObjectType(r.Type)

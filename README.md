@@ -20,7 +20,7 @@ It is built for commissioning and point-to-point checks, troubleshooting a devic
 
 **Quick links:** [Quick start](#quick-start) · [Features](#features) · [Install](#install) · [BACnet in two minutes](#bacnet-in-two-minutes) · [Addressing](#addressing-a-device) · [Commands](#common-commands) · [FAQ](#faq)
 
-> **Responsible use:** bacnetctl sends real BACnet requests, and BACnet/IP has no authentication: whoever can reach a device can read and command it. Only use it on devices and networks you own or are authorized to work on. `write` and `release` change what a plant does (a fan, a valve, a setpoint), `time sync` changes clocks, `file put` can deliver a configuration, and `reinitialize` and `comm-control` restart or silence a device. Know what an object controls before you write to it. `server run` answers whoever can reach it and, without `--read-only`, accepts their writes; with `--bbmd` it forwards broadcasts between subnets. `sc hub run` admits every BACnet/SC node whose certificate its CA signed. Give it a device instance no real device on that network has, and keep it on loopback or a test network. See [SECURITY.md](SECURITY.md).
+> **Responsible use:** bacnetctl sends real BACnet requests, and BACnet/IP has no authentication: whoever can reach a device can read and command it. Only use it on devices and networks you own or are authorized to work on. `write` and `release` change what a plant does (a fan, a valve, a setpoint), `time sync` changes clocks, `file put` can deliver a configuration, and `reinitialize` and `comm-control` restart or silence a device. Know what an object controls before you write to it. `server run` answers whoever can reach it and, without `--read-only`, accepts what they change; with `--bbmd` it forwards broadcasts between subnets. `sc hub run` admits every BACnet/SC node whose certificate its CA signed. Give it a device instance no real device on that network has, and keep it on loopback or a test network. See [SECURITY.md](SECURITY.md).
 
 ## Install
 
@@ -306,7 +306,7 @@ Every command has `--help`, with a description and examples.
 
 **Output format (`--format`):** every command that prints a result accepts **`--format text`** (default), **`json`** or **`table`**, or set **`BACNETCTL_FORMAT`**. It controls **only** the result on **stdout**. Progress, summaries and diagnostics go to **stderr**, so stdout can be piped or parsed as it is. The JSON shapes are a stable contract: see [docs/json-output.md](docs/json-output.md).
 
-**Strings from a device:** in **text** and **table** output, the characters of a device's strings (names, descriptions, character string values, event messages) that would act on a terminal instead of being shown are written as escapes: the control characters (`\n`, `\r`, `\t`, `\x1b`, …, `\u0080` to `\u009f`) and the bidirectional controls (`\u202a` to `\u202e`, `\u2066` to `\u2069`); an octet that is not UTF-8 is written `\xNN`. Every other character is shown as it is. **json** keeps the strings as the device sent them.
+**Strings from a device:** in **text** and **table** output, the characters of a device's strings (names, descriptions, character string values, event messages) that would act on a terminal instead of being shown are written as escapes: the control characters (`\n`, `\r`, `\t`, `\x1b`, …, `\u0080` to `\u009f`) and the bidirectional controls (`\u202a` to `\u202e`, `\u2066` to `\u2069`); an octet that is not UTF-8 is written `\xNN`. Every other character is shown as it is. **json** keeps the strings as the device sent them. Text of a peer in an error or a `--debug` line on stderr is escaped the same way.
 
 **Streams:** `monitor`, `events` and `server run` write one record as it happens: one line (**text**), one JSON object per line (**json**, JSON Lines) or table rows (**table**). They run until interrupted with Ctrl-C, which ends them normally.
 
@@ -926,17 +926,17 @@ bacnetctl server example > device.json
 | `--instance`, `--name`, `--vendor-id` | `BACNETCTL_SERVER_INSTANCE`, `_NAME`, `_VENDOR_ID` | Override the identity of the device file (vendor identifier 999 unless given) |
 | `--max-apdu` | `BACNETCTL_SERVER_MAX_APDU` | Largest APDU accepted, 50-1476 (default 1476) |
 | `--max-segments` | `BACNETCTL_SERVER_MAX_SEGMENTS` | Segments accepted per message, 2-255 (default 64; 0 = no segmentation) |
-| `--read-only` | `BACNETCTL_SERVER_READ_ONLY` | Refuse every write (write-access-denied) and delete (object-deletion-not-permitted) |
-| `--password-file` | `BACNETCTL_SERVER_PASSWORD_FILE` | File that holds the password DeviceCommunicationControl and ReinitializeDevice must carry, at most 20 octets (`-` = stdin; one line break at the end is not part of it). Never printed. Not `BACNETCTL_PASSWORD_FILE`, which is what the client commands send |
+| `--read-only` | `BACNETCTL_SERVER_READ_ONLY` | Refuse every request that changes the device: writes (write-access-denied; file-access-denied for AtomicWriteFile), object creation (dynamic-creation-not-supported) and deletion (object-deletion-not-permitted), AcknowledgeAlarm, DeviceCommunicationControl and ReinitializeDevice (service-request-denied), time synchronization, and with `--bbmd` the deletion of a foreign device and a write of the BDT (a BVLC-Result NAK). COV subscriptions and the registration of foreign devices stay possible: both are bounded and end with their lifetime |
+| `--password-file` | `BACNETCTL_SERVER_PASSWORD_FILE` | File that holds the password DeviceCommunicationControl and ReinitializeDevice must carry, at most 20 octets (`-` = stdin; one line break at the end is not part of it). Never printed. Not `BACNETCTL_PASSWORD_FILE`, which is what the client commands send. With `--read-only`, DeviceCommunicationControl is refused without checking it |
 | `--password` | `BACNETCTL_SERVER_PASSWORD` | The password itself. `--password` is deprecated (it puts the password on the command line); the variable is not. One flag or one variable, not both |
-| `--bbmd` | `BACNETCTL_SERVER_BBMD` | Also be a BBMD on the same address: forward broadcasts and accept foreign devices |
+| `--bbmd` | `BACNETCTL_SERVER_BBMD` | Also be a BBMD on the same address: forward broadcasts and accept foreign devices (unless `--no-foreign-devices`) |
 | `--bdt` | `BACNETCTL_SERVER_BDT` | Peer BBMDs, `host[:port][/mask]` (mask 255.255.255.255 unless given); the BBMD itself is added |
 | `--bbmd-address` | `BACNETCTL_SERVER_BBMD_ADDRESS` | The BBMD's own address (default: `--listen`, or the IPv4 address of `--interface`) |
-| `--no-foreign-devices` | `BACNETCTL_SERVER_NO_FOREIGN` | Refuse foreign device registrations |
+| `--no-foreign-devices` | `BACNETCTL_SERVER_NO_FOREIGN` | Refuse foreign device registrations. Recommended when no foreign device is needed: see [SECURITY.md](SECURITY.md#serving-a-simulated-device) |
 | `--duration` | `BACNETCTL_DURATION` | Stop after this many seconds (0 = until Ctrl-C or SIGTERM) |
 | `--sc-hub` and the BACnet/SC flags | `BACNETCTL_SC_HUB`, … | Serve the device as a node of that BACnet/SC hub function instead of on a UDP port: see [BACnet/SC](#bacnetsc). The listening record then gives the node's VMAC as `address`, and the hub's URI as `hub` |
 
-stdout gets a record when the device listens and one for every request that changes it: a write (with the value and priority; `allowed`, or `refused` with `--read-only`; an allowed write is handed to the object, which can still refuse the value), an object created or deleted, a ReinitializeDevice, a time synchronization. The start line and a summary go to stderr. Ctrl-C or SIGTERM ends the server normally with exit code 0. A device file that cannot be served is invalid input (exit 3, `invalid_config`; an unreadable file `input_file_open_failed`) and nothing is bound; a port in use is exit 4.
+stdout gets a record when the device listens and one for every request that changes it: a write (with the value and priority; `allowed`, or `refused` with `--read-only`; an allowed write is handed to the object, which can still refuse the value), an object created or deleted, a ReinitializeDevice, a time synchronization. With `--read-only` such a request is printed as `refused`, and so are an AcknowledgeAlarm, a DeviceCommunicationControl, the deletion of a foreign device and a write of the BDT, unless the server refuses it for another reason first (an unknown object, an object that cannot be deleted, a wrong password for ReinitializeDevice, a request that does not decode). An AcknowledgeAlarm, a DeviceCommunicationControl, a foreign device registration or deletion that is carried out is not printed. The start line and a summary go to stderr. Ctrl-C or SIGTERM ends the server normally with exit code 0. A device file that cannot be served is invalid input (exit 3, `invalid_config`; an unreadable file `input_file_open_failed`) and nothing is bound; a port in use is exit 4.
 
 **Device file.** A JSON object with `device_instance`, `device_name`, an optional `port` and `objects`, and an optional `object_lifecycle`. It is a superset of the device fixtures of [bacnet-interop](https://github.com/otfabric/bacnet-interop) (`fixtures/device`): `device-server-v1` and `device-baseline-v2` are served as they are (`device-baseline-v2` predates the `commandable` field, so its AV-1 is not commandable; add `"commandable": true` to write and relinquish it at a priority); a fixture with an object type bacnetctl cannot serve (event-enrollment, audit-log, life-safety objects) is refused. An unknown field, or a field that does not apply to the type of its object, is refused.
 
@@ -1045,7 +1045,7 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_SERVER_PASSWORD** | string | **`server run`**: password device management must carry. Read when the command runs; never shown in `--help` or in output | `--password` (deprecated) | |
 | **BACNETCTL_SERVER_PASSWORD_FILE** | string | **`server run`**: file that holds that password (`-` = stdin), without the line break at its end. Not together with `BACNETCTL_SERVER_PASSWORD` | `--password-file` | |
 | **BACNETCTL_SERVER_PORT** | string | **`server run`**: UDP port (0 = a free port) | `--port` | from the device file, or 47808 |
-| **BACNETCTL_SERVER_READ_ONLY** | bool | **`server run`**: refuse every write and delete | `--read-only` | false |
+| **BACNETCTL_SERVER_READ_ONLY** | bool | **`server run`**: refuse every request that changes the device | `--read-only` | false |
 | **BACNETCTL_SERVER_VENDOR_ID** | string | **`server run`**: vendor identifier | `--vendor-id` | from the device file, or 999 |
 | **BACNETCTL_SC_CONNECT_WAIT** | uint32 | BACnet/SC: how long to wait for the hub connection, in ms (0 = 10000) | `--sc-connect-wait` | 10000 |
 | **BACNETCTL_SC_FAILOVER_HUB** | string | BACnet/SC: the failover hub function, `wss://…` | `--sc-failover-hub` | |
@@ -1116,6 +1116,8 @@ Through its router: `--device <router address> --network <network number> --mac 
 ### Why does a write end with "outcome unknown"?
 
 BACnet/IP runs on UDP. When the acknowledgement of a write does not arrive, there is no telling whether the request was lost on the way there (nothing happened) or the answer on the way back (the write was carried out). bacnetctl does not guess and does not send the write again, because a second write is not always harmless. It reports `outcome unknown` (exit code 5, error code `outcome_unknown`) and leaves the decision to you: read the property back, then repeat the write if it is needed.
+
+The same is reported when the device ends a write with an Abort. A device can send one after it carried the write out, in full or in part.
 
 A **read** that gets no answer is simply sent again (`--retries`), and ends as a plain timeout.
 

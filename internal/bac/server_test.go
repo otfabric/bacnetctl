@@ -185,9 +185,9 @@ func TestServe(t *testing.T) {
 	}
 }
 
-// --read-only refuses writes and deletes, and records them as refused.
+// --read-only refuses writes, creations and deletes, and records them as refused.
 func TestServeReadOnly(t *testing.T) {
-	s := serve(t, config.ServerRunConfig{ReadOnly: true}, "")
+	s := serve(t, config.ServerRunConfig{ReadOnly: true, DeviceFile: deviceFile(t, readOnlyDevice)}, "")
 	c := testClient(t)
 	av := bacnet.ObjectIdentifier{Type: bacnet.ObjectTypeAnalogValue, Instance: 1}
 	err := c.WriteProperty(t.Context(), s.target, av, pvRef, bacnet.RealValue(1), nil)
@@ -198,12 +198,13 @@ func TestServeReadOnly(t *testing.T) {
 	if r := s.next(t); r.Status != types.ServerRefused || r.Priority != nil {
 		t.Errorf("record: %+v", r)
 	}
-	ack, err := c.CreateObject(t.Context(), s.target, service.CreateObjectRequest{ObjectType: &av.Type})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := c.CreateObject(t.Context(), s.target, service.CreateObjectRequest{ObjectType: &av.Type}); !errors.As(err, &refused) || refused.Code != bacnet.ErrorCodeDynamicCreationNotSupported {
+		t.Errorf("create: %v", err)
 	}
-	s.next(t)
-	if err := c.DeleteObject(t.Context(), s.target, service.DeleteObjectRequest(ack)); !errors.As(err, &refused) || refused.Code != bacnet.ErrorCodeObjectDeletionNotPermitted {
+	if r := s.next(t); r.Event != types.ServerCreate || r.Status != types.ServerRefused {
+		t.Errorf("record: %+v", r)
+	}
+	if err := c.DeleteObject(t.Context(), s.target, service.DeleteObjectRequest{Object: av}); !errors.As(err, &refused) || refused.Code != bacnet.ErrorCodeObjectDeletionNotPermitted {
 		t.Errorf("delete: %v", err)
 	}
 	if r := s.next(t); r.Event != types.ServerDelete || r.Status != types.ServerRefused {

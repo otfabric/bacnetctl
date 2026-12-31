@@ -303,7 +303,7 @@ func (w *scWatch) observe(f sc.Fact) {
 	if w.logw != nil {
 		why := ""
 		if f.Err != nil {
-			why = ": " + f.Err.Error()
+			why = ": " + types.TerminalSafe(f.Err.Error())
 		}
 		_, _ = fmt.Fprintf(w.logw, "debug: BACnet/SC %s, connection %d to %s%s\n", f.Kind, f.Conn.ID, f.Conn.URI, why)
 	}
