@@ -1,10 +1,11 @@
 # bacnetctl Releases
 
-## Unreleased
+## v0.15.0
 
+**Date:** 2026-12-31
 **Previous release:** v0.14.5
 
-`server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet stays at v0.27.0 and go-bacnet/scws at v0.6.0. Commands and flags are unchanged; one exit code changes (below); the JSON records of `server run --read-only` have new events and statuses.
+`server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet is v0.28.0, with its security corrections; go-bacnet/scws stays at v0.6.0. Commands and flags are unchanged; one exit code changes (below); the JSON records of `server run --read-only` have new events and statuses.
 
 ### Breaking
 
