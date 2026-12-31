@@ -19,7 +19,6 @@ const (
 	// The events below are only requests that --read-only refused.
 	ServerAcknowledge = "acknowledge"
 	ServerCommControl = "comm-control"
-	ServerFDRegister  = "fd-register"
 	ServerFDDelete    = "fd-delete"
 	ServerBDTWrite    = "bdt-write"
 )
@@ -37,11 +36,12 @@ type ServerRecord struct {
 	Timestamp string `json:"timestamp"`
 	// Event is "listening", "write", "create", "delete", "reinitialize" or "time-sync";
 	// with --read-only also "acknowledge" (AcknowledgeAlarm), "comm-control"
-	// (DeviceCommunicationControl), "fd-register", "fd-delete" and "bdt-write" (the tables
-	// of a BBMD), all refused.
+	// (DeviceCommunicationControl), "fd-delete" and "bdt-write" (the tables of a BBMD), all
+	// refused.
 	Event string `json:"event"`
 	// Address is the BACnet/IP address the server is bound to, or over BACnet/SC the VMAC
-	// of its node, vmac:HEX (listening).
+	// of its node, vmac:HEX (listening), or who asked for a change of the BBMD's tables
+	// (fd-delete, bdt-write).
 	Address string `json:"address,omitempty"`
 	// Hub is the URI of the hub function the node is connected to, over BACnet/SC
 	// (listening).
@@ -106,7 +106,10 @@ func (r *ServerRecord) detail() string {
 		parts = append(parts, r.Status)
 	case ServerDelete:
 		parts = append(parts, r.Status)
-	case ServerCreate, ServerReinitialize, ServerAcknowledge, ServerCommControl, ServerFDRegister, ServerFDDelete, ServerBDTWrite:
+	case ServerCreate, ServerReinitialize, ServerAcknowledge, ServerCommControl, ServerFDDelete, ServerBDTWrite:
+		if r.Address != "" {
+			parts = append(parts, "from "+r.Address)
+		}
 		if r.State != "" {
 			parts = append(parts, r.State)
 		}

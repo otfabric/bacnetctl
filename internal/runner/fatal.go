@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/otfabric/bacnetctl/internal/errs"
 	"github.com/otfabric/bacnetctl/internal/format"
@@ -40,7 +41,7 @@ func fatalExitCode(err error) int {
 // the JSON error object keeps it as it is.
 func writeFatalText(w io.Writer, err error, debug bool) {
 	info := errorInfoFromErr(err)
-	_, _ = fmt.Fprintf(w, "error: %s\n", types.TerminalSafe(info.Message))
+	_, _ = fmt.Fprintf(w, "error: %s\n", stderrLine(info.Kind, info.Message))
 	if debug {
 		writeCauseChain(w, err)
 	}
@@ -90,7 +91,33 @@ func errorInfoFromErr(err error) types.ErrorInfo {
 
 // writeCauseChain writes the causes of err, each on one line and escaped as the message is.
 func writeCauseChain(w io.Writer, err error) {
+	kind := errorInfoFromErr(err).Kind
 	for c := errors.Unwrap(err); c != nil; c = errors.Unwrap(c) {
-		_, _ = fmt.Fprintf(w, "cause: %s\n", types.TerminalSafe(c.Error()))
+		_, _ = fmt.Fprintf(w, "cause: %s\n", stderrLine(kind, c.Error()))
 	}
+}
+
+// stderrLine is msg, of an error of kind, as one line for the terminal. The lines of a
+// message about the invocation (Cobra's suggestions for an unknown command, several
+// malformed environment variables), which holds no text of a peer, are joined; in any other
+// message a line feed is escaped like every control character.
+func stderrLine(kind, msg string) string {
+	if kind == string(errs.KindUsage) || kind == string(errs.KindInvalidInput) {
+		var b strings.Builder
+		for line := range strings.Lines(msg) {
+			if line = strings.TrimSpace(line); line == "" {
+				continue
+			}
+			switch {
+			case b.Len() == 0:
+			case strings.HasSuffix(b.String(), "?"):
+				b.WriteByte(' ')
+			default:
+				b.WriteString("; ")
+			}
+			b.WriteString(line)
+		}
+		msg = b.String()
+	}
+	return types.TerminalSafe(msg)
 }

@@ -401,7 +401,7 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 	dev, err := req.File.build(func(id bacnet.ObjectIdentifier) {
 		o := objRef(id)
 		q.push(&types.ServerRecord{Event: types.ServerCreate, ObjectRef: &o})
-	})
+	}, cfg.ReadOnly)
 	if err != nil {
 		return summary, configError(req.Source, err)
 	}

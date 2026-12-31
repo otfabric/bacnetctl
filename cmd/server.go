@@ -59,12 +59,14 @@ bacnet-interop are device files. Without --config the built-in example device is
                      (object-deletion-not-permitted), AcknowledgeAlarm,
                      DeviceCommunicationControl and ReinitializeDevice
                      (service-request-denied), time synchronization, and with --bbmd the
-                     registration of foreign devices and changes of the BBMD's tables. COV
-                     subscriptions stay possible: they read by notification
+                     deletion of a foreign device and a write of the BDT. COV subscriptions
+                     and the registration of foreign devices stay possible: both are
+                     bounded and end with their lifetime
   --bbmd             also acts as a BBMD on the same address: forwards broadcasts to the
                      peers of --bdt and accepts foreign devices (unless
-                     --no-foreign-devices or --read-only). The BBMD's own address is --listen,
-                     --bbmd-address, or the IPv4 address of --interface
+                     --no-foreign-devices). Give --no-foreign-devices when no foreign
+                     device is needed. The BBMD's own address is --listen, --bbmd-address,
+                     or the IPv4 address of --interface
 
 Values only change when clients write them: the device does not simulate a process.
 

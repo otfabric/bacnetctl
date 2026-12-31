@@ -129,6 +129,10 @@ func TestLocalErrorsAreOneLine(t *testing.T) {
 	if want := "error: unknown command \"serve\" for \"bacnetctl\"; Did you mean this? server\n"; r.stderr != want {
 		t.Errorf("unknown command: %q, want %q", r.stderr, want)
 	}
+	// JSON keeps the message as it is.
+	if e := run(t, "serve", "--format", "json").want(t, 2).failure(t); !strings.Contains(e.Message, "\n\nDid you mean this?\n\tserver") {
+		t.Errorf("JSON message: %q", e.Message)
+	}
 	t.Setenv("BACNETCTL_TIMEOUT", "x")
 	t.Setenv("BACNETCTL_RETRIES", "y")
 	r = run(t, "version").want(t, 3).errHas(t, `BACNETCTL_TIMEOUT="x"`, `; BACNETCTL_RETRIES="y"`)

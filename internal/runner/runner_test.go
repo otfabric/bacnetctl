@@ -202,3 +202,23 @@ func TestRenderFatalEscapes(t *testing.T) {
 		t.Errorf("json message: %s", stdout.String())
 	}
 }
+
+// The lines of a message about the invocation are joined on stderr, in the causes too, and
+// kept in JSON.
+func TestRenderFatalJoinsLines(t *testing.T) {
+	msg := "unknown command \"x\"\n\nDid you mean this?\n\ty\n"
+	for _, kind := range []errs.Kind{errs.KindUsage, errs.KindInvalidInput} {
+		err := errs.New(kind, errs.CodeInvalidInput, msg, errors.New("a\nb"))
+		var stdout, stderr bytes.Buffer
+		RenderFatal(&Invocation{}, err, &stdout, &stderr, true)
+		if want := "error: unknown command \"x\"; Did you mean this? y\ncause: a; b\n"; stderr.String() != want {
+			t.Errorf("%s: %q, want %q", kind, stderr.String(), want)
+		}
+		inv := &Invocation{}
+		inv.SetOutputFormat(format.FormatJSON)
+		RenderFatal(inv, err, &stdout, &stderr, false)
+		if !strings.Contains(stdout.String(), `\n\nDid you mean this?\n\ty\n"`) {
+			t.Errorf("%s: JSON %s", kind, stdout.String())
+		}
+	}
+}

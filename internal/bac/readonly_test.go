@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -35,7 +36,7 @@ const readOnlyDevice = `{"device_instance": 7, "device_name": "d", "objects": [
 	{"type": "notification-class", "instance": 1, "object_name": "nc"},
 	{"type": "file", "instance": 1, "object_name": "stream", "stream_data_base64": "aGVsbG8="},
 	{"type": "file", "instance": 2, "object_name": "records", "access_method": "record", "records": ["a"]}
-], "object_lifecycle": {"creatable_types": ["analog-value"]}}`
+], "object_lifecycle": {"creatable_types": ["analog-value", "binary-value"]}}`
 
 func deviceFile(t *testing.T, text string) string {
 	t.Helper()
@@ -111,6 +112,7 @@ func TestServeReadOnlyRefusesEveryChange(t *testing.T) {
 	records := bacnet.ObjectIdentifier{Type: bacnet.ObjectTypeFile, Instance: 2}
 	name := bacnet.PropertyReference{Identifier: bacnet.PropertyObjectName}
 	newID := bacnet.ObjectIdentifier{Type: bacnet.ObjectTypeAnalogValue, Instance: 9}
+	binaryValue := bacnet.ObjectTypeBinaryValue
 	recipients := service.ListElementRequest{Object: nc, Property: bacnet.PropertyReference{Identifier: bacnet.PropertyRecipientList},
 		Elements: []bacnet.Element{{Value: bacnet.RealValue(1)}}}
 	date, clockTime := DateTimeOf(time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC))
@@ -170,6 +172,10 @@ func TestServeReadOnlyRefusesEveryChange(t *testing.T) {
 			_, err := c.CreateObject(ctx, s.target, service.CreateObjectRequest{ObjectIdentifier: &newID})
 			return err
 		}, objects, bacnet.ErrorCodeDynamicCreationNotSupported, types.ServerCreate, "analog-value:9", ""},
+		{"CreateObject of a type the device does not have", func(ctx context.Context) error {
+			_, err := c.CreateObject(ctx, s.target, service.CreateObjectRequest{ObjectType: &binaryValue})
+			return err
+		}, objects, bacnet.ErrorCodeUnsupportedObjectType, types.ServerCreate, "binary-value:4194303", ""},
 		{"DeleteObject", func(ctx context.Context) error {
 			return c.DeleteObject(ctx, s.target, service.DeleteObjectRequest{Object: av})
 		}, objects, bacnet.ErrorCodeObjectDeletionNotPermitted, types.ServerDelete, "analog-value:1", ""},
@@ -330,7 +336,8 @@ func TestServeReadOnlyCOV(t *testing.T) {
 	}
 }
 
-// With --read-only a BBMD keeps its tables as they are and still lets them be read.
+// With --read-only a BBMD accepts a foreign device, and no client deletes its registration
+// or writes the BDT.
 func TestServeReadOnlyBBMD(t *testing.T) {
 	s := serve(t, config.ServerRunConfig{ReadOnly: true, BBMD: true, BDT: []string{"10.0.0.1"}}, "")
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -358,12 +365,16 @@ func TestServeReadOnlyBBMD(t *testing.T) {
 	self := pc.LocalAddr().(*net.UDPAddr).AddrPort()
 	ip := self.Addr().Unmap().As4()
 	del := binary.BigEndian.AppendUint16(append([]byte{0x81, 0x08, 0x00, 0x0A}, ip[:]...), self.Port())
+	// A registration is carried out without a record: the first record is that of the
+	// deletion.
+	if got := ask([]byte{0x81, 0x05, 0x00, 0x06, 0x00, 0x3C}); !slices.Equal(got, []byte{0, 0}) {
+		t.Errorf("registration: result %x", got)
+	}
 	for _, tc := range []struct {
 		event string
 		frame []byte
 		nak   []byte // Annex J.2.1
 	}{
-		{types.ServerFDRegister, []byte{0x81, 0x05, 0x00, 0x06, 0x00, 0x3C}, []byte{0x00, 0x30}},
 		{types.ServerFDDelete, del, []byte{0x00, 0x50}},
 		{types.ServerBDTWrite, []byte{0x81, 0x01, 0x00, 0x0E, 10, 0, 0, 2, 0xBA, 0xC0, 255, 255, 255, 255}, []byte{0x00, 0x10}},
 	} {
@@ -372,7 +383,7 @@ func TestServeReadOnlyBBMD(t *testing.T) {
 		}
 		select {
 		case r := <-s.records:
-			if r.Event != tc.event || r.Status != types.ServerRefused {
+			if r.Event != tc.event || r.Status != types.ServerRefused || r.Address != self.String() {
 				t.Errorf("%s: record %+v", tc.event, r)
 			}
 		case <-time.After(2 * time.Second):
@@ -380,7 +391,7 @@ func TestServeReadOnlyBBMD(t *testing.T) {
 		}
 	}
 	c := testClient(t)
-	if fdt := must(c.ReadForeignDeviceTable(t.Context(), s.target.Endpoint))(t); len(fdt) != 0 {
+	if fdt := must(c.ReadForeignDeviceTable(t.Context(), s.target.Endpoint))(t); len(fdt) != 1 || fdt[0].Address.Addr != self {
 		t.Errorf("FDT: %+v", fdt)
 	}
 	if bdt := must(c.ReadBroadcastDistributionTable(t.Context(), s.target.Endpoint))(t); len(bdt) != 2 || bdt[1].Endpoint.Addr != netip.MustParseAddrPort("10.0.0.1:47808") {
@@ -391,12 +402,13 @@ func TestServeReadOnlyBBMD(t *testing.T) {
 // The decision lets through exactly the services that change nothing or that a hook
 // decides: any other choice, one of a later go-bacnet included, is refused.
 func TestReadOnlyDecision(t *testing.T) {
+	// CreateObject is refused for want of a factory.
 	hooked := []uint8{apdu.ServiceWriteProperty, apdu.ServiceWritePropertyMultiple, apdu.ServiceAtomicWriteFile, apdu.ServiceAddListElement,
 		apdu.ServiceRemoveListElement, apdu.ServiceDeleteObject, apdu.ServiceReinitializeDevice}
 	reads := []uint8{apdu.ServiceReadProperty, apdu.ServiceReadPropertyMultiple, apdu.ServiceReadRange, apdu.ServiceAtomicReadFile, apdu.ServiceGetAlarmSummary,
 		apdu.ServiceGetEnrollmentSummary, apdu.ServiceGetEventInformation, apdu.ServiceSubscribeCOV, apdu.ServiceSubscribeCOVProperty, apdu.ServiceSubscribeCOVPropertyMultiple}
 	unconfirmed := []uint8{apdu.ServiceWhoIs, apdu.ServiceWhoHas, apdu.ServiceIAm, apdu.ServiceTimeSynchronization, apdu.ServiceUTCTimeSynchronization}
-	functions := []uint8{uint8(bvlc.FunctionReadBroadcastDistributionTable), uint8(bvlc.FunctionReadForeignDeviceTable),
+	functions := []uint8{uint8(bvlc.FunctionRegisterForeignDevice), uint8(bvlc.FunctionReadBroadcastDistributionTable), uint8(bvlc.FunctionReadForeignDeviceTable),
 		uint8(bvlc.FunctionDistributeBroadcastToNetwork), uint8(bvlc.FunctionOriginalBroadcastNPDU), uint8(bvlc.FunctionForwardedNPDU)}
 	for i := range 256 {
 		n := uint8(i)
@@ -404,7 +416,7 @@ func TestReadOnlyDecision(t *testing.T) {
 			r    server.Request
 			open bool
 		}{
-			{server.Request{Kind: server.RequestConfirmed, Service: n}, slices.Contains(hooked, n) || slices.Contains(reads, n)},
+			{server.Request{Kind: server.RequestConfirmed, Service: n}, n == apdu.ServiceCreateObject || slices.Contains(hooked, n) || slices.Contains(reads, n)},
 			{server.Request{Kind: server.RequestUnconfirmed, Service: n}, slices.Contains(unconfirmed, n)},
 			{server.Request{Kind: server.RequestBVLC, Function: bvlc.Function(n)}, slices.Contains(functions, n)},
 			{server.Request{Kind: server.RequestNetwork, Message: n}, true},
@@ -414,10 +426,96 @@ func TestReadOnlyDecision(t *testing.T) {
 			if (err == nil) != tc.open || (err == nil && rec != nil) {
 				t.Errorf("%s %d: record %+v, error %v", tc.r.Kind, n, rec, err)
 			}
-			// A request that does not decode is refused and printed without its object.
-			if rec != nil && rec.ObjectRef != nil {
-				t.Errorf("%s %d: object %+v of an empty request", tc.r.Kind, n, rec.ObjectRef)
+		}
+	}
+}
+
+// A request that does not decode gets the Reject it gets without --read-only, and no
+// record.
+func TestServeReadOnlyMalformed(t *testing.T) {
+	answers := map[bool]map[string]string{}
+	for _, readOnly := range []bool{false, true} {
+		s := serve(t, config.ServerRunConfig{ReadOnly: readOnly}, "")
+		conn, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(s.target.Endpoint.Addr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		answers[readOnly] = map[string]string{}
+		for name, tc := range map[string]struct {
+			service uint8
+			payload []byte
+		}{
+			"create, empty":               {apdu.ServiceCreateObject, nil},
+			"create, wrong tag":           {apdu.ServiceCreateObject, []byte{0x21, 0x01}},
+			"acknowledge, empty":          {apdu.ServiceAcknowledgeAlarm, nil},
+			"acknowledge, wrong tag":      {apdu.ServiceAcknowledgeAlarm, []byte{0x21, 0x01}},
+			"comm-control, empty":         {apdu.ServiceDeviceCommunicationControl, nil},
+			"comm-control, undefined":     {apdu.ServiceDeviceCommunicationControl, []byte{0x19, 0x09}},
+			"comm-control, trailing data": {apdu.ServiceDeviceCommunicationControl, []byte{0x19, 0x00, 0x21, 0x01}},
+		} {
+			frame := append([]byte{0x81, 0x0A, 0, 0, 0x01, 0x04, 0x00, 0x05, 0x01, tc.service}, tc.payload...)
+			frame[3] = byte(len(frame))
+			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+			if _, err := conn.Write(frame); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, 1500)
+			n, err := conn.Read(buf)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if n != 9 || buf[6]>>4 != 6 {
+				t.Errorf("read-only %v: %s: answer %x, want a Reject", readOnly, name, buf[:n])
+			}
+			answers[readOnly][name] = fmt.Sprintf("%x", buf[:n])
+		}
+		s.stop(t)
+		if s.summary.Records != 1 {
+			t.Errorf("read-only %v: %d records, want only the listening one", readOnly, s.summary.Records)
+		}
+	}
+	if !maps.Equal(answers[false], answers[true]) {
+		t.Errorf("answers %v, with --read-only %v", answers[false], answers[true])
+	}
+}
+
+// A broadcast that a foreign device distributes reaches the other foreign devices, with
+// --read-only too.
+func TestServeReadOnlyBBMDDistributes(t *testing.T) {
+	s := serve(t, config.ServerRunConfig{ReadOnly: true, BBMD: true}, "")
+	var nodes [2]*net.UDPConn
+	read := func(c *net.UDPConn, function byte) []byte {
+		t.Helper()
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		buf := make([]byte, 1500)
+		for {
+			n, err := c.Read(buf)
+			if err != nil {
+				t.Fatalf("no BVLC function %#x: %v", function, err)
+			}
+			if n > 4 && buf[1] == function {
+				return buf[:n]
 			}
 		}
+	}
+	for i := range nodes {
+		c, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(s.target.Endpoint.Addr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		nodes[i] = c
+		if _, err := c.Write([]byte{0x81, 0x05, 0x00, 0x06, 0x00, 0x3C}); err != nil {
+			t.Fatal(err)
+		}
+		read(c, 0x00)
+	}
+	npdu := []byte{0x01, 0x00, 0x10, 0x07, 0x3D, 0x02, 0x00, 'x'} // Who-Has of an unknown name
+	if _, err := nodes[0].Write(append([]byte{0x81, 0x09, 0x00, byte(4 + len(npdu))}, npdu...)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(nodes[1], 0x04); !slices.Equal(got[10:], npdu) {
+		t.Errorf("forwarded %x, want the NPDU %x", got, npdu)
 	}
 }
