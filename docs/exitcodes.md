@@ -9,7 +9,7 @@
 | 3 | Invalid input (`KindInvalidInput`): an object, property, value, address, combination of flags or environment variable that does not make sense, a device file of `server run` that cannot be served, or an allow-list (`--allow-*`, `--allow-list-file`) that is malformed or contradicts itself. Nothing was sent (nothing was bound) |
 | 4 | Transport (`KindTransport`): the local UDP port is in use or cannot be opened, a host name does not resolve, a datagram cannot be sent, a BBMD does not accept the foreign device registration; over BACnet/SC, no hub connection (`sc_connect_failed`, `sc_peer_certificate`, `sc_refused`), or the address of `sc hub run` is in use |
 | 5 | Timeout (`KindTimeout`): the device did not answer in time. For a request that changes the device (a write, an acknowledgement, a restart) this means the **outcome is unknown**: code `outcome_unknown` |
-| 6 | Device or protocol (`KindDevice`, `KindProtocol`): the device refused the request with an Error, a Reject or an Abort, or what it sent violates the protocol |
+| 6 | Device or protocol (`KindDevice`, `KindProtocol`): the device refused the request with an Error or a Reject, ended a read with an Abort, or what it sent violates the protocol |
 | 7 | Partial success (`ExitPartial`): a **valid** result was written to stdout, and it holds failures: a property of `read` or `describe` the device refused, a write of a `write` with several properties the device refused (those before it are written, those after it are not), an object of `objects` whose name could not be read, a device of `discover --names` that did not give its names |
 | 8 | Unsupported (`KindUnsupported`): the operation is not supported: code `unsupported` (an optional service the device does not provide, such as ReadPropertyMultiple for `required` and `optional`) |
 | 10 | Output / internal (`KindOutput`, `KindInternal`): the result could not be written, or something unexpected happened |
@@ -23,7 +23,7 @@
 | `usage` | `invalid_input`, `confirmation_required` |
 | `invalid_input` | `invalid_input`, `invalid_format`, `invalid_address`, `invalid_config`, `input_file_open_failed`, `input_decode_failed` |
 | `transport` | `transport_port_in_use`, `transport_bind_failed`, `transport_resolve_failed`, `transport_send_failed`, `foreign_device_registration_failed`, `connection_lost`, `sc_connect_failed`, `sc_peer_certificate`, `sc_refused` |
-| `timeout` | `request_timeout` (no answer to a request), `outcome_unknown` (a request that changes the device was sent and not acknowledged) |
+| `timeout` | `request_timeout` (no answer to a request), `outcome_unknown` (a request that changes the device was sent and not acknowledged, or the device ended it with an Abort) |
 | `device_error` | for an **Error**: the BACnet error code with underscores, such as `unknown_object`, `unknown_property`, `write_access_denied`, `value_out_of_range`, `invalid_data_type`, `invalid_array_index`, `password_failure`; for a **Reject**: `reject_` and the reason, such as `reject_unrecognized_service`; for an **Abort**: `abort_` and the reason, such as `abort_segmentation_not_supported` |
 | `protocol` | `protocol_violation`, `malformed_response`, `apdu_too_large`, `no_route`, `bvlc_result` (a BBMD refused a request) |
 | `output` | `json_encode_failed`, `table_render_failed`, `output_write_failed`, `output_file_write_failed` |
@@ -34,7 +34,7 @@
 
 The code of a `device_error` is not a closed list: it follows what the device answers. A code or reason go-bacnet has no name for is written `code_N` or `reason_N`. The error object carries the device's answer in full under `bacnet`: see [json-output.md](json-output.md).
 
-**Outcome unknown:** BACnet/IP runs on UDP. When the acknowledgement of `write`, `release`, `create`, `delete`, `ack`, `file put`, `reinitialize` or `comm-control` does not arrive, the request may or may not have reached the device. bacnetctl never sends such a request a second time. It exits `5` with code `outcome_unknown`; read the state of the device before you repeat the command. A read that is not answered is retransmitted (`--retries`) and ends with `request_timeout`.
+**Outcome unknown:** BACnet/IP runs on UDP. When the acknowledgement of `write`, `release`, `create`, `delete`, `ack`, `file put`, `reinitialize` or `comm-control` does not arrive, the request may or may not have reached the device. bacnetctl never sends such a request a second time. It exits `5` with code `outcome_unknown`; read the state of the device before you repeat the command. An Abort of such a request is an unknown outcome too: a device can send one after it carried the request out, in full or in part. A read that is not answered is retransmitted (`--retries`) and ends with `request_timeout`.
 
 **Several writes:** `write` with more than one property sends one WritePropertyMultiple. A device refuses it as a whole (`6`: it does not implement the service, or it does not say which write failed) or names the first write it refused: then the result is written with a status per write and the exit code is `7`.
 

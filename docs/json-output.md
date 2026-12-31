@@ -55,7 +55,7 @@ Used for a fatal error (`{"error": {…}}`) and for a row that failed.
 | `kind` | `usage`, `invalid_input`, `transport`, `timeout`, `device_error`, `protocol`, `unsupported`, `output`, `internal`, `interrupted` or `policy_denied` |
 | `code` | stable code; see [exitcodes.md](exitcodes.md) |
 | `message` | text for people; do not parse it. In a row it is short: the name of the BACnet error |
-| `bacnet` | what the device answered, for `device_error`: `pdu` (`"error"`, `"reject"` or `"abort"`); for an error `class`, `class_id`, `code`, `code_id` (`"property"`, `2`, `"unknown-property"`, `32`); for a reject or an abort `reason`, `reason_id` |
+| `bacnet` | what the device answered, for `device_error` and for `outcome_unknown` after an Abort: `pdu` (`"error"`, `"reject"` or `"abort"`); for an error `class`, `class_id`, `code`, `code_id` (`"property"`, `2`, `"unknown-property"`, `32`); for a reject or an abort `reason`, `reason_id` |
 | `reason` | `"policy_denied"` when the allow-list (`--allow-*`) refused the request; nothing was sent. The fields below come with it |
 | `operation` | the service that was refused, by its name in BACnetServicesSupported (`"write-property"`, `"who-is"`; `"confirmed-service-N"` for a choice without a name) |
 | `service` | `choice` (the service choice, `15`) and `confirmed` (`true` for a confirmed service) |

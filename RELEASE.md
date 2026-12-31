@@ -4,11 +4,12 @@
 
 **Previous release:** v0.14.5
 
-`server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet stays at v0.27.0 and go-bacnet/scws at v0.6.0. Commands, flags and exit codes are unchanged; the JSON records of `server run --read-only` have new events and statuses.
+`server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet stays at v0.27.0 and go-bacnet/scws at v0.6.0. Commands and flags are unchanged; one exit code changes (below); the JSON records of `server run --read-only` have new events and statuses.
 
 ### Breaking
 
 - **`server run --read-only` refuses more.** Before, it refused writes and deletions only. It now also refuses CreateObject (dynamic-creation-not-supported, or unsupported-object-type for a type the device has no object of), AcknowledgeAlarm, DeviceCommunicationControl and ReinitializeDevice (service-request-denied), and with `--bbmd` Delete-Foreign-Device-Table-Entry (a BVLC-Result NAK). A time synchronization is printed as refused; the device's clock never followed one. COV subscriptions and foreign device registrations stay possible. Who notices: clients that create objects, acknowledge alarms, manage the device or delete foreign devices on a server that runs with `--read-only`. Without `--read-only` nothing changes.
+- **A device's Abort of a request that changes it is an unknown outcome**: code `outcome_unknown` and exit code 5, with the abort reason under `bacnet`. Before, it was `abort_…` and exit code 6, as if the device had refused. A device can abort after it carried the request out. The Abort of a read is unchanged. Who notices: a script that tests for exit code 6 or `abort_…` after a write.
 - **AtomicWriteFile with `--read-only` is refused with object/file-access-denied** (was property/write-access-denied), as a read-only File object refuses it. Who notices: a client or test that checks the error code.
 - **Protocol_Object_Types_Supported with `--read-only`** no longer lists a type that is only creatable, because nothing can be created. Who notices: clients that read it from a device file with a creatable type of which it has no object.
 

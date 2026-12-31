@@ -1117,6 +1117,8 @@ Through its router: `--device <router address> --network <network number> --mac 
 
 BACnet/IP runs on UDP. When the acknowledgement of a write does not arrive, there is no telling whether the request was lost on the way there (nothing happened) or the answer on the way back (the write was carried out). bacnetctl does not guess and does not send the write again, because a second write is not always harmless. It reports `outcome unknown` (exit code 5, error code `outcome_unknown`) and leaves the decision to you: read the property back, then repeat the write if it is needed.
 
+The same is reported when the device ends a write with an Abort. A device can send one after it carried the write out, in full or in part.
+
 A **read** that gets no answer is simply sent again (`--retries`), and ends as a plain timeout.
 
 ### I wrote a value, and the automation no longer controls the point
