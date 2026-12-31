@@ -89,7 +89,7 @@ func readOnlyConfirmed(r server.Request) (*types.ServerRecord, error) {
 		// itself, with the error that fits it; no hook makes the record.
 		req, err := service.DecodeCreateObject(r.Payload, limits)
 		if err != nil {
-			return nil, nil
+			return nil, rejection(err)
 		}
 		// Without an instance the server would choose one.
 		id := bacnet.ObjectIdentifier{Instance: bacnet.WildcardInstance}

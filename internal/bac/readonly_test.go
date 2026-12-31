@@ -222,6 +222,12 @@ func TestServeReadOnlyRefusesEveryChange(t *testing.T) {
 	if err != nil || DateText(v.Date) == DateText(date) {
 		t.Errorf("Local_Date after the time synchronizations: %+v %v", v, err)
 	}
+	// A type that is only creatable is not listed as supported: nothing can be created.
+	v = must(c.ReadProperty(t.Context(), s.target, bacnet.ObjectIdentifier{Type: bacnet.ObjectTypeDevice, Instance: 7},
+		bacnet.PropertyReference{Identifier: bacnet.PropertyProtocolObjectTypesSupported}))(t)
+	if b := v.BitString.Bytes[0]; b&(0x80>>2) == 0 || b&(0x80>>5) != 0 {
+		t.Errorf("Protocol_Object_Types_Supported: %08b, want analog-value (2) and not binary-value (5)", b)
+	}
 }
 
 // errorOf is the class and code of the BACnet Error in err, or 0, 0 without one.
@@ -400,9 +406,9 @@ func TestServeReadOnlyBBMD(t *testing.T) {
 }
 
 // The decision lets through exactly the services that change nothing or that a hook
-// decides: any other choice, one of a later go-bacnet included, is refused.
+// decides: any other choice, one of a later go-bacnet included, is refused. (A CreateObject
+// that decodes is let through to a server without factories; this one is empty.)
 func TestReadOnlyDecision(t *testing.T) {
-	// CreateObject is refused for want of a factory.
 	hooked := []uint8{apdu.ServiceWriteProperty, apdu.ServiceWritePropertyMultiple, apdu.ServiceAtomicWriteFile, apdu.ServiceAddListElement,
 		apdu.ServiceRemoveListElement, apdu.ServiceDeleteObject, apdu.ServiceReinitializeDevice}
 	reads := []uint8{apdu.ServiceReadProperty, apdu.ServiceReadPropertyMultiple, apdu.ServiceReadRange, apdu.ServiceAtomicReadFile, apdu.ServiceGetAlarmSummary,
@@ -416,7 +422,7 @@ func TestReadOnlyDecision(t *testing.T) {
 			r    server.Request
 			open bool
 		}{
-			{server.Request{Kind: server.RequestConfirmed, Service: n}, n == apdu.ServiceCreateObject || slices.Contains(hooked, n) || slices.Contains(reads, n)},
+			{server.Request{Kind: server.RequestConfirmed, Service: n}, slices.Contains(hooked, n) || slices.Contains(reads, n)},
 			{server.Request{Kind: server.RequestUnconfirmed, Service: n}, slices.Contains(unconfirmed, n)},
 			{server.Request{Kind: server.RequestBVLC, Function: bvlc.Function(n)}, slices.Contains(functions, n)},
 			{server.Request{Kind: server.RequestNetwork, Message: n}, true},
