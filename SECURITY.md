@@ -26,7 +26,7 @@ We will acknowledge your report within 48 hours and aim to provide a fix or miti
 
 ### BACnet/IP Has No Built-In Security
 
-BACnet/IP carries no authentication and no encryption: anyone who can reach a device on UDP port 47808 can read it, write to it and restart it, and anyone on the path can read or alter the traffic. `bacnetctl` does not change that, and does not implement BACnet Secure Connect (BACnet/SC).
+BACnet/IP carries no authentication and no encryption: anyone who can reach a device on UDP port 47808 can read it, write to it and restart it, and anyone on the path can read or alter the traffic. `bacnetctl` does not change that. BACnet Secure Connect does: see [BACnet/SC](#bacnetsc).
 
 ### BACnet/SC
 
