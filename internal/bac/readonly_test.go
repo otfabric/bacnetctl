@@ -448,6 +448,9 @@ func TestServeReadOnlyMalformed(t *testing.T) {
 		}
 		defer func() { _ = conn.Close() }()
 		answers[readOnly] = map[string]string{}
+		// Each request has an invoke ID of its own: the server drops one with the ID of a
+		// request that it has answered and not yet ended.
+		var invokeID byte
 		for name, tc := range map[string]struct {
 			service uint8
 			payload []byte
@@ -460,7 +463,7 @@ func TestServeReadOnlyMalformed(t *testing.T) {
 			"comm-control, undefined":     {apdu.ServiceDeviceCommunicationControl, []byte{0x19, 0x09}},
 			"comm-control, trailing data": {apdu.ServiceDeviceCommunicationControl, []byte{0x19, 0x00, 0x21, 0x01}},
 		} {
-			frame := append([]byte{0x81, 0x0A, 0, 0, 0x01, 0x04, 0x00, 0x05, 0x01, tc.service}, tc.payload...)
+			frame := append([]byte{0x81, 0x0A, 0, 0, 0x01, 0x04, 0x00, 0x05, invokeID, tc.service}, tc.payload...)
 			frame[3] = byte(len(frame))
 			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 			if _, err := conn.Write(frame); err != nil {
@@ -471,10 +474,11 @@ func TestServeReadOnlyMalformed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			if n != 9 || buf[6]>>4 != 6 {
+			if n != 9 || buf[6]>>4 != 6 || buf[7] != invokeID {
 				t.Errorf("read-only %v: %s: answer %x, want a Reject", readOnly, name, buf[:n])
 			}
-			answers[readOnly][name] = fmt.Sprintf("%x", buf[:n])
+			answers[readOnly][name] = fmt.Sprintf("Reject, reason %d", buf[8])
+			invokeID++
 		}
 		s.stop(t)
 		if s.summary.Records != 1 {
