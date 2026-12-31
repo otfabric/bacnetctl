@@ -36,6 +36,8 @@ func WrapError(err error) error {
 			why = "it was interrupted before the acknowledgement arrived"
 		} else if errors.Is(err, bacnet.ErrClosed) {
 			why = "the socket was closed before the acknowledgement arrived"
+		} else if errors.Is(err, bacnet.ErrProtocolViolation) || errors.Is(err, bacnet.ErrMalformed) {
+			why = "the answer cannot be used"
 		}
 		return errs.New(errs.KindTimeout, errs.CodeOutcomeUnknown, fmt.Sprintf(
 			"outcome unknown: the %s request was sent, but %s. The device may or may not have carried it out; "+

@@ -466,6 +466,8 @@ func TestErrorMapping(t *testing.T) {
 		{&service.WritePropertyMultipleError{Class: 2, Code: 37, FirstFailed: bacnet.ObjectIdentifier{Type: 2, Instance: 1}, FirstProperty: bacnet.PropertyReference{Identifier: 85}},
 			errs.KindDevice, "value_out_of_range", 6, "value-out-of-range (error class property) (first failed write: analog-value:1 present-value)"},
 		{&bacnet.OutcomeUnknownError{Operation: "WriteProperty", Cause: bacnet.ErrTimeout}, errs.KindTimeout, "outcome_unknown", 5, "no acknowledgement arrived in time. The device may or may not have carried it out"},
+		{&bacnet.OutcomeUnknownError{Operation: "WriteProperty", Cause: bacnet.ErrProtocolViolation}, errs.KindTimeout, "outcome_unknown", 5, "the WriteProperty request was sent, but the answer cannot be used"},
+		{&bacnet.OutcomeUnknownError{Operation: "AtomicWriteFile", Cause: bacnet.ErrMalformed}, errs.KindTimeout, "outcome_unknown", 5, "the answer cannot be used"},
 		{&bacnet.OutcomeUnknownError{Operation: "WriteProperty", Cause: context.Canceled}, errs.KindTimeout, "outcome_unknown", 5, "it was interrupted before the acknowledgement arrived"},
 		{&bacnet.OutcomeUnknownError{Operation: "ReinitializeDevice", Cause: bacnet.ErrClosed}, errs.KindTimeout, "outcome_unknown", 5, "the ReinitializeDevice request was sent, but the socket was closed"},
 		{timeout, errs.KindTimeout, "request_timeout", 5, "timeout: no answer from the device"},

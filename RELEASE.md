@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- "Outcome unknown" says that the answer cannot be used when the device answered a write with something other than its acknowledgement; it said that no acknowledgement arrived in time.
 - Text that a BACnet/SC peer sent is written to stderr with its control characters escaped: in the `error:` line, the `cause:` lines and the `--debug` lines. JSON keeps the text as it is.
 - An error whose message has several lines (the suggestions for an unknown command, several malformed environment variables) is one line on stderr. The `message` in JSON is unchanged. Who notices: a script that reads those lines from stderr.
 - The Release workflow no longer offers `none`, which built the commit of the run and published it under the latest existing tag.
