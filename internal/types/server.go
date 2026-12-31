@@ -16,9 +16,15 @@ const (
 	ServerDelete       = "delete"
 	ServerReinitialize = "reinitialize"
 	ServerTimeSync     = "time-sync"
+	// The events below are only requests that --read-only refused.
+	ServerAcknowledge = "acknowledge"
+	ServerCommControl = "comm-control"
+	ServerFDRegister  = "fd-register"
+	ServerFDDelete    = "fd-delete"
+	ServerBDTWrite    = "bdt-write"
 )
 
-// Statuses of a write, delete or reinitialize request in a ServerRecord.
+// Statuses of a request in a ServerRecord.
 const (
 	ServerAllowed = "allowed"
 	ServerRefused = "refused"
@@ -29,7 +35,10 @@ const (
 type ServerRecord struct {
 	// Timestamp is when bacnetctl printed the record, RFC 3339 with milliseconds, UTC.
 	Timestamp string `json:"timestamp"`
-	// Event is "listening", "write", "create", "delete", "reinitialize" or "time-sync".
+	// Event is "listening", "write", "create", "delete", "reinitialize" or "time-sync";
+	// with --read-only also "acknowledge" (AcknowledgeAlarm), "comm-control"
+	// (DeviceCommunicationControl), "fd-register", "fd-delete" and "bdt-write" (the tables
+	// of a BBMD), all refused.
 	Event string `json:"event"`
 	// Address is the BACnet/IP address the server is bound to, or over BACnet/SC the VMAC
 	// of its node, vmac:HEX (listening).
@@ -50,10 +59,12 @@ type ServerRecord struct {
 	Value *Value `json:"value,omitempty"`
 	// Priority is the priority of the write, when the request carried one.
 	Priority *uint8 `json:"priority,omitempty"`
-	// Status is "allowed" or "refused" (write, delete). An allowed write is handed to the
-	// object, which can still refuse the value.
+	// Status is "allowed" or "refused" (write, delete, reinitialize), or only "refused"
+	// (every other request). An allowed write is handed to the object, which can still
+	// refuse the value.
 	Status string `json:"status,omitempty"`
-	// State is the state of a ReinitializeDevice request.
+	// State is the state of a ReinitializeDevice or DeviceCommunicationControl request, or
+	// the event state an AcknowledgeAlarm is for.
 	State string `json:"state,omitempty"`
 	// Time is the date and time of a time synchronization, as sent; UTC tells whether it
 	// was UTCTimeSynchronization.
@@ -95,8 +106,10 @@ func (r *ServerRecord) detail() string {
 		parts = append(parts, r.Status)
 	case ServerDelete:
 		parts = append(parts, r.Status)
-	case ServerReinitialize:
-		parts = append(parts, r.State)
+	case ServerCreate, ServerReinitialize, ServerAcknowledge, ServerCommControl, ServerFDRegister, ServerFDDelete, ServerBDTWrite:
+		if r.State != "" {
+			parts = append(parts, r.State)
+		}
 		if r.Status != "" {
 			parts = append(parts, r.Status)
 		}
@@ -106,6 +119,9 @@ func (r *ServerRecord) detail() string {
 			parts = append(parts, r.Time+" UTC")
 		} else {
 			parts = append(parts, r.Time)
+		}
+		if r.Status != "" {
+			parts = append(parts, r.Status)
 		}
 	}
 	if r.Gap {

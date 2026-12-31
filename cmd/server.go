@@ -53,18 +53,24 @@ bacnet-interop are device files. Without --config the built-in example device is
 
   --listen, --port   the address to bind: every address and UDP port 47808 by default.
                      --port 0 takes a free port; the listening record says which
-  --read-only        refuses every write and delete (write-access-denied,
-                     object-deletion-not-permitted)
+  --read-only        refuses every request that changes the device: writes
+                     (write-access-denied; file-access-denied for AtomicWriteFile), object
+                     creation (dynamic-creation-not-supported) and deletion
+                     (object-deletion-not-permitted), AcknowledgeAlarm,
+                     DeviceCommunicationControl and ReinitializeDevice
+                     (service-request-denied), time synchronization, and with --bbmd the
+                     registration of foreign devices and changes of the BBMD's tables. COV
+                     subscriptions stay possible: they read by notification
   --bbmd             also acts as a BBMD on the same address: forwards broadcasts to the
                      peers of --bdt and accepts foreign devices (unless
-                     --no-foreign-devices). The BBMD's own address is --listen,
+                     --no-foreign-devices or --read-only). The BBMD's own address is --listen,
                      --bbmd-address, or the IPv4 address of --interface
 
 Values only change when clients write them: the device does not simulate a process.
 
 stdout gets one record when the device listens and one for every request that changes it
 (a write, an object created or deleted, a ReinitializeDevice, a time
-synchronization): one line with --format
+synchronization), or with --read-only would have changed it: one line with --format
 text, one JSON object per line with --format json, one row with --format table. The start
 line and a summary go to stderr. Ctrl-C ends the command normally: exit code 0. A device
 file that cannot be served is invalid input (exit code 3), and nothing is bound; a port

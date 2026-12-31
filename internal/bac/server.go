@@ -320,7 +320,8 @@ func (q *recordQueue) push(r *types.ServerRecord) {
 	}
 }
 
-// serverHooks are the hooks that report the requests that change the device.
+// serverHooks are the hooks that report the requests that change the device, and refuse
+// them when it is served read-only. readOnlyAuthorizer refuses what has no hook.
 func serverHooks(q *recordQueue, readOnly bool) server.Hooks {
 	status := types.ServerAllowed
 	if readOnly {
@@ -336,10 +337,16 @@ func serverHooks(q *recordQueue, readOnly bool) server.Hooks {
 				rec.Priority = &prio
 			}
 			q.push(rec)
-			if readOnly {
-				return object.Err(bacnet.ErrorClassProperty, bacnet.ErrorCodeWriteAccessDenied)
+			switch {
+			case !readOnly:
+				return nil
+			case w.Property.Identifier == bacnet.PropertyFileSize && w.Value.Kind == bacnet.ValueConstructed:
+				// How the hook sees an AtomicWriteFile: refused as a File object with
+				// Read_Only TRUE refuses it.
+				return object.ErrFileAccessDenied
+			default:
+				return object.ErrWriteAccessDenied
 			}
-			return nil
 		},
 		BeforeDelete: func(_ context.Context, obj bacnet.ObjectIdentifier) error {
 			o := objRef(obj)
@@ -357,12 +364,19 @@ func serverHooks(q *recordQueue, readOnly bool) server.Hooks {
 				q.push(&types.ServerRecord{Event: types.ServerReinitialize, State: reinitStateName(state), Status: types.ServerRefused})
 				return object.Err(bacnet.ErrorClassServices, bacnet.ErrorCodeServiceRequestDenied)
 			}
-			q.push(&types.ServerRecord{Event: types.ServerReinitialize, State: reinitStateName(state), Status: types.ServerAllowed})
+			q.push(&types.ServerRecord{Event: types.ServerReinitialize, State: reinitStateName(state), Status: status})
+			if readOnly {
+				return errReadOnly
+			}
 			return nil
 		},
 		TimeSync: func(t service.TimeSynchronization, utc bool) {
 			u := utc
-			q.push(&types.ServerRecord{Event: types.ServerTimeSync, Time: DateText(t.Date) + " " + TimeText(t.Time), UTC: &u})
+			rec := &types.ServerRecord{Event: types.ServerTimeSync, Time: DateText(t.Date) + " " + TimeText(t.Time), UTC: &u}
+			if readOnly {
+				rec.Status = status
+			}
+			q.push(rec)
 		},
 	}
 }
@@ -406,6 +420,9 @@ func Serve(ctx context.Context, cfg *config.ServerRunConfig, password string, lo
 		server.WithMaxAPDU(cfg.MaxAPDU),
 		server.WithSegmentation(int(cfg.MaxSegments), serverWindow),
 		server.WithHooks(serverHooks(q, cfg.ReadOnly)),
+	}
+	if cfg.ReadOnly {
+		opts = append(opts, server.WithAuthorizer(readOnlyAuthorizer(q)))
 	}
 	if password != "" {
 		opts = append(opts, server.WithPassword(password))
