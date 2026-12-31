@@ -1,5 +1,36 @@
 # bacnetctl Releases
 
+## Unreleased
+
+**Previous release:** v0.14.5
+
+`server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet stays at v0.27.0 and go-bacnet/scws at v0.6.0. Commands, flags and exit codes are unchanged; the JSON records of `server run --read-only` have new events and statuses.
+
+### Breaking
+
+- **`server run --read-only` refuses more.** Before, it refused writes and deletions only. It now also refuses CreateObject (dynamic-creation-not-supported, or unsupported-object-type for a type the device has no object of), AcknowledgeAlarm, DeviceCommunicationControl and ReinitializeDevice (service-request-denied), and with `--bbmd` Delete-Foreign-Device-Table-Entry (a BVLC-Result NAK). A time synchronization is printed as refused; the device's clock never followed one. COV subscriptions and foreign device registrations stay possible. Who notices: clients that create objects, acknowledge alarms, manage the device or delete foreign devices on a server that runs with `--read-only`. Without `--read-only` nothing changes.
+- **AtomicWriteFile with `--read-only` is refused with object/file-access-denied** (was property/write-access-denied), as a read-only File object refuses it. Who notices: a client or test that checks the error code.
+- **Protocol_Object_Types_Supported with `--read-only`** no longer lists a type that is only creatable, because nothing can be created. Who notices: clients that read it from a device file with a creatable type of which it has no object.
+
+### Added
+
+- Records of `server run --read-only`: the events `acknowledge`, `comm-control`, `fd-delete` and `bdt-write`, always `refused`, and `status` `"refused"` on `create` and `time-sync` ([docs/json-output.md](docs/json-output.md)). Who notices: a script that accepts only the events it knows.
+
+### Fixed
+
+- Text that a BACnet/SC peer sent is written to stderr with its control characters escaped: in the `error:` line, the `cause:` lines and the `--debug` lines. JSON keeps the text as it is.
+- An error whose message has several lines (the suggestions for an unknown command, several malformed environment variables) is one line on stderr. The `message` in JSON is unchanged. Who notices: a script that reads those lines from stderr.
+- The Release workflow no longer offers `none`, which built the commit of the run and published it under the latest existing tag.
+
+### Documentation
+
+- SECURITY.md: what `--read-only` leaves open, and when to give `--no-foreign-devices`.
+
+### Tests
+
+- Every operation that `--read-only` refuses is sent to a served device, which must answer with the error, print the record and stay as it was.
+
+---
 ## v0.14.5
 
 **Date:** 2026-12-23
