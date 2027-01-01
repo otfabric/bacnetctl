@@ -1,5 +1,33 @@
 # bacnetctl Releases
 
+## v0.17.0
+
+**Date:** 2027-01-01
+**Previous release:** v0.16.0
+
+Reaches devices and recipients behind a BBMD. go-bacnet is v0.30.0 (was v0.29.0); go-bacnet/scws stays at v0.7.0. Commands, flags, exit codes and JSON fields are unchanged.
+
+### Fixed
+
+- **`discover --names` reads devices behind a router beyond a BBMD.** The reads went to the BBMD that had forwarded the I-Am, which does not pass them on, and timed out. They now go to the router.
+- **`router list` shows the router, not the BBMD**, for a router whose answer a BBMD forwarded, as with `--bbmd`.
+- **`server run` sends event notifications to recipients behind a BBMD**, and its I-Am and I-Have to other networks behind one. Both went to the BBMD and were lost.
+
+### Before you update
+
+- **Alarm delivery of `server run`.** A recipient that a client entered by its device identifier and whose I-Am a BBMD forwarded gets its notifications only once it has answered a ReadProperty of the served device. Notifications before that are not sent later, and a recipient that does not answer gets none: enter it by its address. Allow these requests in firewalls.
+- **The address of a router beyond a BBMD is not authenticated.** `discover --names` reads from the router that the forwarded message names, and `router list` shows it, without checking it first. Whoever can send bacnetctl a datagram can name another node. Commands that write take the address from you (`--device`): do not copy one from a discovery result on a network you do not trust ([SECURITY.md](SECURITY.md)).
+- **NAT.** With `--names`, a router that is the BBMD itself is no longer reached when it names an address that you cannot reach and its datagrams come from an address of the same kind, as with NAT between two private networks. Give its reachable address with `--device`, `--network` and `--mac` to the other commands.
+- **The risk of a broadcast loop through a BBMD remains** for `server run --bbmd`: see [SECURITY.md](SECURITY.md#serving-a-simulated-device). go-bacnet v0.30.0 has an optional check that reports suspected loops. bacnetctl does not turn it on.
+
+### Documentation
+
+- `bbmd bdt`, the README and SECURITY.md say that the table of a BBMD is read only here: its write is a legacy operation that a BBMD of ANSI/ASHRAE 135-2024 refuses (J.4.4.2), as `server run --bbmd` does with or without `--read-only`.
+
+Not tested with a physical device or across a real BBMD.
+
+---
+
 ## v0.16.0
 
 **Date:** 2027-01-01
