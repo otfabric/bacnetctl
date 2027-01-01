@@ -1,8 +1,21 @@
 # bacnetctl Releases
 
+## v0.15.1
+
+**Date:** 2027-01-01
+**Previous release:** v0.15.0
+
+Moves to go-bacnet/scws v0.7.0 (was v0.6.0); go-bacnet stays at v0.28.0. The code of scws is unchanged: it now requires go-bacnet v0.28.0, which bacnetctl v0.15.0 already had. Commands, flags, exit codes and JSON output are unchanged.
+
+### Documentation
+
+- The date of v0.15.0 is that of its publication, 2027-01-01.
+
+---
+
 ## v0.15.0
 
-**Date:** 2026-12-31
+**Date:** 2027-01-01
 **Previous release:** v0.14.5
 
 `server run --read-only` refuses every request that changes the device, and text of a peer is escaped on stderr. go-bacnet is v0.28.0, with its security corrections; go-bacnet/scws stays at v0.6.0. Commands and flags are unchanged; one exit code changes (below); the JSON records of `server run --read-only` have new events and statuses.
