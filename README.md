@@ -430,6 +430,7 @@ BACnet Secure Connect (Annex AB) carries BACnet over secure WebSockets instead o
 | `--sc-legacy-hello` | `BACNETCTL_SC_LEGACY_HELLO` | Send no Hello header option, for a peer that predates protocol revision 29 (a deviation from AB.2.3.1.2). Applies to `--sc-hub` commands, `sc connect` and `sc hub run` |
 | `--sc-uuid` | `BACNETCTL_SC_UUID` | bacnetctl's Device UUID, required. `bacnetctl sc uuid` makes one; keep it for this installation rather than making a new one every time |
 | `--sc-connect-wait` | `BACNETCTL_SC_CONNECT_WAIT` | How long to wait for the hub connection, in milliseconds (10000 by default) |
+| `--max-connections-per-certificate` | `BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE` | `sc hub run` only: admit at most this many nodes at once with the same certificate, 1 to 511; 0, the default, is no limit (below) |
 
 **Addresses are VMACs.** Over BACnet/SC a node is addressed by its VMAC, six octets, written `vmac:` and twelve hex digits: `--device vmac:024f738fb4b3`, `--target vmac:…`. Results write addresses the same way: `target`, `address`, `from` and `router` hold `vmac:…` (docs/json-output.md). A device behind a router is still `--network` and `--mac`, with the router's VMAC as `--device`. `discover` finds the devices of the hub by broadcast, as on BACnet/IP. bacnetctl's own VMAC is random for each run.
 
@@ -456,6 +457,21 @@ bacnetctl server run --sc-hub wss://127.0.0.1:PORT/ --tls-cert server.pem --tls-
 ```
 
 `sc hub run` runs go-bacnet's hub function (`sc.Hub`) on `--listen` (`BACNETCTL_SC_LISTEN`; by default loopback and a free port). It admits every node whose certificate is signed directly by `--tls-ca`, and prints a record for every connection admitted, refused or closed, every NAK, malformed message and limit, with the node's VMAC, Device UUID, address, certificate and capabilities. A TLS handshake that fails never reaches the hub function and gives no record. Its VMAC is random.
+
+**Connections per certificate.** The hub function of `sc hub run` has 1024 places. **By default one certificate can hold all of them**, and other nodes then cannot connect: whoever has a valid certificate and its key can open connections that each have a Device UUID and VMAC of their own. `--max-connections-per-certificate N` (`BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE`) admits at most N nodes at once with the same certificate. It is off unless you set it, because nodes may share a certificate:
+
+```console
+# Every node has a certificate of its own
+bacnetctl sc hub run --listen :4443 --max-connections-per-certificate 1 --format json
+
+# Up to 20 nodes share one certificate
+bacnetctl sc hub run --listen :4443 --max-connections-per-certificate 20 --format json
+```
+
+- Set it to the largest number of nodes that share a certificate. With a smaller number the nodes over it are refused; they can try again.
+- Up to 2N connections can be open with the certificate for a while, so that nodes can connect again before the hub knows that their earlier connections are lost. N is therefore at most 511; a larger number is refused (exit 3).
+- A refused node gives a record with `"event":"limit"` and `"error":"sc: too many connections with this certificate"`. The hub closes its connection without a reason, so bacnetctl as the node reports `sc_connect_failed` (exit 4).
+- It tells certificates apart, not who holds them: whoever has several gets N for each, and a renewed certificate counts apart from the one before it. Nodes that share a certificate also share its N places.
 
 **No hub connection** is exit code 4 with one of three codes (docs/exitcodes.md): `sc_peer_certificate` (bacnetctl refused the hub's certificate, or the connection was not TLS 1.3), `sc_refused` (the hub refused bacnetctl's certificate in the handshake, or its Connect-Request with a NAK), `sc_connect_failed` (the hub cannot be reached, does not answer, or closes the connection without a reason, as a hub function does when its admission decision refuses a node).
 
@@ -1052,6 +1068,7 @@ bacnetctl read analog-input:1 present-value
 | **BACNETCTL_SC_HUB** | string | BACnet/SC: connect to this hub function, `wss://host:port/path`, and run the command over BACnet/SC | `--sc-hub` | |
 | **BACNETCTL_SC_LEGACY_HELLO** | bool | BACnet/SC: send no Hello header option, for a peer that predates protocol revision 29 | `--sc-legacy-hello` | false |
 | **BACNETCTL_SC_LISTEN** | string | **`sc hub run`**: TCP address to accept connections on, `host:port` | `--listen` | 127.0.0.1:0 |
+| **BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE** | uint32 | **`sc hub run`**: admit at most this many nodes at once with the same certificate, 1 to 511 (0 = no limit) | `--max-connections-per-certificate` | 0 |
 | **BACNETCTL_SC_STRICT_X509** | bool | BACnet/SC: also run Go's X.509 chain validation against `--tls-ca` | `--sc-strict-x509` | false |
 | **BACNETCTL_SC_UUID** | string | BACnet/SC: Device UUID of bacnetctl's node or hub function, 8-4-4-4-12 hex | `--sc-uuid` | |
 | **BACNETCTL_SEQUENCE** | string | **`ack`**: sequence number time stamp of the event | `--sequence` | read from the object |

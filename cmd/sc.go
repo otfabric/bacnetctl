@@ -116,6 +116,15 @@ unless --sc-legacy-hello. Its own VMAC is random.
 --listen is host:port; without it the hub listens on loopback, on a free port. Nodes
 connect to wss://ADDRESS/ with any path.
 
+The hub function has 1024 places. By default one certificate can hold all of them, and
+other nodes then cannot connect. --max-connections-per-certificate N admits at most N
+nodes at once with the same certificate. Set it to the largest number of nodes that share
+a certificate, 1 where none do: with a smaller number the nodes over it are refused. For a
+while up to 2N connections can be open with a certificate, so that nodes can connect again
+before the hub knows that their earlier connections are lost; N is therefore at most 511.
+A renewed certificate counts apart from the one before it. A node over the limit is
+disconnected without a reason (sc_connect_failed for bacnetctl) and gives a limit record.
+
 ` + scTransport + `
 
 stdout gets one record when the hub listens (its address, VMAC and Device UUID) and one
@@ -132,6 +141,9 @@ code 4.`,
 
   # On every address, port 4443, as JSON Lines
   bacnetctl sc hub run --listen :4443 --format json
+
+  # Every node has a certificate of its own: one connected node for each
+  bacnetctl sc hub run --listen :4443 --max-connections-per-certificate 1
 `,
 		Args: cobra.NoArgs,
 	}

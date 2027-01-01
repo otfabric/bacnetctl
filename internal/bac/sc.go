@@ -474,6 +474,11 @@ func CheckSCConnect(cfg *config.SCConnectConfig) error {
 // free port. The listening record says which.
 const DefaultSCListen = "127.0.0.1:0"
 
+// MaxSCPerCertificate is the largest --max-connections-per-certificate. Twice the limit can
+// be open with one certificate for a while (sc.HubConfig.MaxConnectionsPerCertificate); with
+// a larger limit that is every place of the hub function, and the limit protects nobody.
+const MaxSCPerCertificate = (sc.DefaultMaxConnections - 1) / 2
+
 func hubListen(cfg *config.SCHubRunConfig) string {
 	if s := strings.TrimSpace(cfg.Listen); s != "" {
 		return s
@@ -485,6 +490,10 @@ func hubListen(cfg *config.SCHubRunConfig) string {
 func CheckSCHub(cfg *config.SCHubRunConfig) error {
 	if _, port, err := net.SplitHostPort(hubListen(cfg)); err != nil || port == "" {
 		return fmt.Errorf("--listen %q: use host:port, such as 127.0.0.1:4443, or :4443 for every address", cfg.Listen)
+	}
+	if n := cfg.MaxPerCertificate; n > MaxSCPerCertificate {
+		return fmt.Errorf("--max-connections-per-certificate %d: use 1 to %d, or 0 for no limit: twice as many connections can be open with one certificate for a while, and the hub function has %d places",
+			n, MaxSCPerCertificate, sc.DefaultMaxConnections)
 	}
 	return checkCredentials(&cfg.SCCredentials)
 }
@@ -544,6 +553,8 @@ func HubRun(ctx context.Context, cfg *config.SCHubRunConfig, logw io.Writer, emi
 		LegacyHello: cfg.SCLegacyHello,
 		Listener:    scws.Listener{Address: listen},
 		Observer:    func(f sc.Fact) { q.push(hubRecord(f)) },
+
+		MaxConnectionsPerCertificate: int(cfg.MaxPerCertificate),
 	})
 	if err != nil {
 		return summary, listenError(listen, err)
@@ -555,6 +566,9 @@ func HubRun(ctx context.Context, cfg *config.SCHubRunConfig, logw io.Writer, emi
 	defer func() { summary.Duration = ms(time.Since(start)) }()
 	if logw != nil {
 		_, _ = fmt.Fprintf(logw, "BACnet/SC hub function on %s, %s (Ctrl-C to stop)\n", summary.Address, VMACText(hub.VMAC()))
+		if n := cfg.MaxPerCertificate; n > 0 {
+			_, _ = fmt.Fprintf(logw, "At most %d connected with the same certificate\n", n)
+		}
 	}
 	out := func(r *types.SCHubRecord) error {
 		r.Timestamp = Now()

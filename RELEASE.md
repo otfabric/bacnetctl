@@ -1,5 +1,19 @@
 # bacnetctl Releases
 
+## v0.16.0
+
+**Date:** 2027-01-01
+**Previous release:** v0.15.1
+
+`sc hub run` can limit how many nodes are connected with the same certificate. go-bacnet is v0.29.0 (was v0.28.0); go-bacnet/scws stays at v0.7.0. **Updating alone does not protect a hub**: the limit is off until you set it, and without it nothing changes.
+
+### Added
+
+- `sc hub run --max-connections-per-certificate N` (`BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE`), 1 to 511, admits at most N nodes at once with the same operational certificate. The default, 0, sets no limit, as before: one certificate can then hold all 1024 places of the hub, and other nodes cannot connect. Set it to the largest number of nodes that share a certificate, 1 where none do; with a smaller number the nodes over it are refused. Up to 2N connections can be open with a certificate for a while ([README](README.md#bacnetsc), [SECURITY.md](SECURITY.md#bacnetsc)).
+- A node over the limit gives a record with `event` `"limit"` and the new `error` `"sc: too many connections with this certificate"`. To bacnetctl as the node it is `sc_connect_failed`, exit code 4. No exit code and no JSON field is new.
+
+---
+
 ## v0.15.1
 
 **Date:** 2027-01-01

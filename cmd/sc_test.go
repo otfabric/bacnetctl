@@ -147,6 +147,24 @@ func TestSCHubRunAndConnect(t *testing.T) {
 	r.lacks(t, strings.TrimSpace(string(key)))
 }
 
+// sc hub run takes the limit per certificate from its flag and from the environment, and
+// says so; without either it has none.
+func TestSCHubPerCertificateFlag(t *testing.T) {
+	k := newSCPKI(t)
+	args := append([]string{"sc", "hub", "run", "--duration", "1", "--format", "json"}, k.hubArgs()...)
+	const says = "At most 3 connected with the same certificate"
+	if r := run(t, args...).want(t, 0); strings.Contains(r.stderr, "same certificate") {
+		t.Errorf("a limit by default: %s", r.stderr)
+	}
+	run(t, append(args, "--max-connections-per-certificate", "3")...).want(t, 0).errHas(t, says)
+	t.Setenv("BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE", "3")
+	run(t, args...).want(t, 0).errHas(t, says)
+	// The flag wins, and 0 turns it off.
+	if r := run(t, append(args, "--max-connections-per-certificate", "0")...).want(t, 0); strings.Contains(r.stderr, "same certificate") {
+		t.Errorf("the flag does not win: %s", r.stderr)
+	}
+}
+
 func TestSCErrors(t *testing.T) {
 	k := newSCPKI(t)
 	for name, tc := range map[string]struct {
@@ -154,15 +172,16 @@ func TestSCErrors(t *testing.T) {
 		code int
 		want string
 	}{
-		"connect without a hub":   {[]string{"sc", "connect"}, 3, "invalid_input"},
-		"connect without a uuid":  {[]string{"sc", "connect", "--sc-hub", "wss://h/", "--tls-cert", "a", "--tls-key", "b", "--tls-ca", "c"}, 3, "invalid_input"},
-		"connect with ws":         {append([]string{"sc", "connect"}, k.nodeArgs("ws://127.0.0.1:1/")...), 3, "invalid_input"},
-		"failover alone":          {[]string{"read", "--sc-failover-hub", "wss://h/", "--device", "10.0.0.1", "av:1", "pv"}, 3, "invalid_input"},
-		"hub without credentials": {[]string{"sc", "hub", "run"}, 3, "invalid_input"},
-		"hub with a bad listen":   {append([]string{"sc", "hub", "run", "--listen", "nowhere"}, k.hubArgs()...), 3, "invalid_input"},
-		"bbmd over SC":            {append([]string{"bbmd", "bdt", "--device", "10.0.0.1"}, k.nodeArgs("wss://127.0.0.1:1/")...), 3, "invalid_input"},
-		"server over SC, port":    {append([]string{"server", "run", "--port", "0"}, k.nodeArgs("wss://127.0.0.1:1/")...), 3, "invalid_input"},
-		"no hub there":            {append([]string{"sc", "connect", "--sc-connect-wait", "500"}, k.nodeArgs("wss://"+freeAddr(t)+"/")...), 4, "sc_connect_failed"},
+		"connect without a hub":     {[]string{"sc", "connect"}, 3, "invalid_input"},
+		"connect without a uuid":    {[]string{"sc", "connect", "--sc-hub", "wss://h/", "--tls-cert", "a", "--tls-key", "b", "--tls-ca", "c"}, 3, "invalid_input"},
+		"connect with ws":           {append([]string{"sc", "connect"}, k.nodeArgs("ws://127.0.0.1:1/")...), 3, "invalid_input"},
+		"failover alone":            {[]string{"read", "--sc-failover-hub", "wss://h/", "--device", "10.0.0.1", "av:1", "pv"}, 3, "invalid_input"},
+		"hub without credentials":   {[]string{"sc", "hub", "run"}, 3, "invalid_input"},
+		"hub with a bad listen":     {append([]string{"sc", "hub", "run", "--listen", "nowhere"}, k.hubArgs()...), 3, "invalid_input"},
+		"hub with a limit too high": {append([]string{"sc", "hub", "run", "--max-connections-per-certificate", "512"}, k.hubArgs()...), 3, "invalid_input"},
+		"bbmd over SC":              {append([]string{"bbmd", "bdt", "--device", "10.0.0.1"}, k.nodeArgs("wss://127.0.0.1:1/")...), 3, "invalid_input"},
+		"server over SC, port":      {append([]string{"server", "run", "--port", "0"}, k.nodeArgs("wss://127.0.0.1:1/")...), 3, "invalid_input"},
+		"no hub there":              {append([]string{"sc", "connect", "--sc-connect-wait", "500"}, k.nodeArgs("wss://"+freeAddr(t)+"/")...), 4, "sc_connect_failed"},
 	} {
 		r := run(t, append(tc.args, "--format", "json")...).want(t, tc.code)
 		if e := r.failure(t); e.Code != tc.want {
