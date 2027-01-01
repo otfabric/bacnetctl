@@ -50,9 +50,11 @@ type SCConfig struct {
 
 // SCHubRunConfig drives `sc hub run`.
 type SCHubRunConfig struct {
-	Listen       string `env:"BACNETCTL_SC_LISTEN" desc:"TCP address to accept BACnet/SC connections on, host:port (default 127.0.0.1:0: loopback, a free port)" flag:"listen"`
-	Duration     uint32 `env:"BACNETCTL_DURATION" desc:"Stop after this many seconds (0 = until interrupted)" flag:"duration"`
-	OutputFormat string `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
+	Listen string `env:"BACNETCTL_SC_LISTEN" desc:"TCP address to accept BACnet/SC connections on, host:port (default 127.0.0.1:0: loopback, a free port)" flag:"listen"`
+	// MaxPerCertificate is at most bac.MaxSCPerCertificate; CheckSCHub says why.
+	MaxPerCertificate uint32 `env:"BACNETCTL_SC_MAX_CONNECTIONS_PER_CERTIFICATE" desc:"Admit at most this many nodes at once with the same operational certificate, 1-511 (0 = no limit)" flag:"max-connections-per-certificate"`
+	Duration          uint32 `env:"BACNETCTL_DURATION" desc:"Stop after this many seconds (0 = until interrupted)" flag:"duration"`
+	OutputFormat      string `env:"BACNETCTL_FORMAT" desc:"Output format: text, json, or table" flag:"format"`
 	SCCredentials
 }
 

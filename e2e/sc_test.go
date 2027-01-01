@@ -250,3 +250,59 @@ func TestBACnetSCHelloAndCertificates(t *testing.T) {
 		t.Errorf("empty --tls-ca: %s", out)
 	}
 }
+
+// sc hub run --max-connections-per-certificate: a served device holds its certificate's
+// one place, a second node with that certificate is refused, and one with another
+// certificate is not. Without the flag both are admitted.
+func TestBACnetSCPerCertificate(t *testing.T) {
+	dir := t.TempDir()
+	pki, err := sctest.New(dir, "e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := func(name, uuid string) []string {
+		f, err := pki.Valid(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []string{"--tls-cert", f.Cert, "--tls-key", f.Key, "--tls-ca", pki.CA, "--sc-uuid", uuid}
+	}
+	const serverID, nodeID = "3c2b1a09-8765-4321-8fed-cba987654321", "6f1c2d3e-4f50-4172-8394-a5b6c7d8e9fa"
+	hubCreds := creds("hub", "0b5e0f43-7d6a-4c8e-9f12-3a4b5c6d7e8f")
+	server, other := creds("server", serverID), creds("node", nodeID)
+	// A second device with the server's certificate.
+	shared := append(append([]string{}, server[:len(server)-1]...), nodeID)
+
+	serve := func(extra ...string) (string, <-chan map[string]any, *bytes.Buffer) {
+		t.Helper()
+		hub, lines, stderr := hubOf(t, append(append([]string{}, hubCreds...), extra...)...)
+		srv, srvErr := background(t, append([]string{"server", "run", "--format", "json", "--sc-hub", hub}, server...)...)
+		if m := nextRecord(t, srv, srvErr); m["event"] != "listening" {
+			t.Fatalf("server: %v", m)
+		}
+		return hub, lines, stderr
+	}
+	connect := func(code int, hub string, creds []string) string {
+		t.Helper()
+		return want(t, code, append([]string{"sc", "connect", "--format", "json", "--sc-hub", hub}, creds...)...)
+	}
+
+	hub, lines, stderr := serve("--max-connections-per-certificate", "1")
+	if out := connect(4, hub, shared); !strings.Contains(out, `"code": "sc_connect_failed"`) {
+		t.Errorf("over the limit: %s", out)
+	}
+	for {
+		m := nextRecord(t, lines, stderr)
+		if m["event"] != "limit" {
+			continue
+		}
+		if m["error"] != "sc: too many connections with this certificate" {
+			t.Errorf("limit record: %v", m)
+		}
+		break
+	}
+	connect(0, hub, other)
+
+	hub, _, _ = serve()
+	connect(0, hub, shared)
+}

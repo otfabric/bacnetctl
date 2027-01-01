@@ -657,6 +657,67 @@ func TestSCConnectFailures(t *testing.T) {
 	}
 }
 
+// --max-connections-per-certificate refuses one more node with a certificate that is in
+// use, and no other; without it the certificate is admitted again.
+func TestHubRunPerCertificate(t *testing.T) {
+	c := newCreds(t)
+	open := func(t *testing.T, cfg config.SCConfig) error {
+		t.Helper()
+		node, _, err := OpenNode(t.Context(), &cfg, nil)
+		if err == nil {
+			t.Cleanup(func() { _ = node.Close() })
+		}
+		return err
+	}
+	for _, limit := range []uint32{0, 1} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			h := runHub(t, c, func(cfg *config.SCHubRunConfig) { cfg.MaxPerCertificate = limit })
+			first := c.nodeAt(h.uri)
+			if err := open(t, first); err != nil {
+				t.Fatal(err)
+			}
+			h.await(t, types.SCHubAdmitted)
+			// Another device with the same certificate.
+			second := first
+			second.SCUUID = srvUUID
+			err := open(t, second)
+			if limit == 0 {
+				if err != nil {
+					t.Fatalf("no limit: %v", err)
+				}
+				return
+			}
+			if errCode(err) != errs.CodeSCConnectFailed {
+				t.Errorf("over the limit: %v", err)
+			}
+			if r := h.await(t, sc.FactLimit.String()); r.Error != sc.ErrTooManyPerCertificate.Error() {
+				t.Errorf("limit record: %+v", r)
+			}
+			// Another certificate has places of its own.
+			other := c.nodeAt(h.uri)
+			other.TLSCert, other.TLSKey, other.SCUUID = c.srv.Cert, c.srv.Key, srvUUID
+			if err := open(t, other); err != nil {
+				t.Errorf("another certificate: %v", err)
+			}
+		})
+	}
+}
+
+// The largest limit leaves a place to others when twice the limit is open.
+func TestCheckSCHubPerCertificate(t *testing.T) {
+	c := newCreds(t)
+	cfg := config.SCHubRunConfig{SCCredentials: c.credentials(c.hub, hubUUID)}
+	if MaxSCPerCertificate != 511 || 2*MaxSCPerCertificate >= sc.DefaultMaxConnections {
+		t.Errorf("MaxSCPerCertificate %d of %d places: the help and the documents say 511 of 1024", MaxSCPerCertificate, sc.DefaultMaxConnections)
+	}
+	for n, ok := range map[uint32]bool{0: true, 1: true, MaxSCPerCertificate: true, MaxSCPerCertificate + 1: false, 1<<32 - 1: false} {
+		cfg.MaxPerCertificate = n
+		if err := CheckSCHub(&cfg); (err == nil) != ok {
+			t.Errorf("limit %d: %v", n, err)
+		}
+	}
+}
+
 func TestHubRunErrors(t *testing.T) {
 	c := newCreds(t)
 	good := config.SCHubRunConfig{SCCredentials: c.credentials(c.hub, hubUUID)}
