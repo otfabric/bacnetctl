@@ -5,8 +5,8 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/otfabric/go-bacnet v0.28.0 h1:rIKX263bVW7dVpY1wdI551/zo/uh/AUpUksqWnZpOGk=
 github.com/otfabric/go-bacnet v0.28.0/go.mod h1:0Kd5QJ0o7uo+hpOGzeYyXL+1LPK3RKQETI3cjGR3Nts=
-github.com/otfabric/go-bacnet/scws v0.6.0 h1:YA+tqZStg38RIJ1MQKAseqRTxscLa4SBYos2cXm17ko=
-github.com/otfabric/go-bacnet/scws v0.6.0/go.mod h1:txLsTZvogzhesbh7AHV4AWzc3ExnVDzPcbthaxdWb7g=
+github.com/otfabric/go-bacnet/scws v0.7.0 h1:SZk/HezfcuRSuMt7rx6+baUrO7G9MjYorN9OEAWT+EQ=
+github.com/otfabric/go-bacnet/scws v0.7.0/go.mod h1:+1+t0CmiFUe5QzftV9D+z0g9VnFxf3o3ePXznR0OL+E=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
