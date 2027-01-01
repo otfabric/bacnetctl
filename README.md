@@ -890,7 +890,7 @@ device:2001010  object-name  Zone Controller 10
 device:2001010  model-name   bacsim
 ```
 
-`router list` without `--target` asks by broadcast; with `--target` it lists only the networks that router announces. `bbmd bdt` and `bbmd fdt` read the broadcast distribution table and the foreign device table of the BBMD at `--device`.
+`router list` without `--target` asks by broadcast; with `--target` it lists only the networks that router announces. `bbmd bdt` and `bbmd fdt` read the broadcast distribution table and the foreign device table of the BBMD at `--device`. bacnetctl does not write the first: the BACnet/IP message for it is a legacy operation that a BBMD of ANSI/ASHRAE 135-2024 refuses (J.4.4.2), since its table is configured through its Network Port object. A BBMD that refuses such a write from another tool is not at fault.
 
 #### Restart or silence a device
 
@@ -942,11 +942,11 @@ bacnetctl server example > device.json
 | `--instance`, `--name`, `--vendor-id` | `BACNETCTL_SERVER_INSTANCE`, `_NAME`, `_VENDOR_ID` | Override the identity of the device file (vendor identifier 999 unless given) |
 | `--max-apdu` | `BACNETCTL_SERVER_MAX_APDU` | Largest APDU accepted, 50-1476 (default 1476) |
 | `--max-segments` | `BACNETCTL_SERVER_MAX_SEGMENTS` | Segments accepted per message, 2-255 (default 64; 0 = no segmentation) |
-| `--read-only` | `BACNETCTL_SERVER_READ_ONLY` | Refuse every request that changes the device: writes (write-access-denied; file-access-denied for AtomicWriteFile), object creation (dynamic-creation-not-supported) and deletion (object-deletion-not-permitted), AcknowledgeAlarm, DeviceCommunicationControl and ReinitializeDevice (service-request-denied), time synchronization, and with `--bbmd` the deletion of a foreign device and a write of the BDT (a BVLC-Result NAK). COV subscriptions and the registration of foreign devices stay possible: both are bounded and end with their lifetime |
+| `--read-only` | `BACNETCTL_SERVER_READ_ONLY` | Refuse every request that changes the device: writes (write-access-denied; file-access-denied for AtomicWriteFile), object creation (dynamic-creation-not-supported) and deletion (object-deletion-not-permitted), AcknowledgeAlarm, DeviceCommunicationControl and ReinitializeDevice (service-request-denied), time synchronization, and with `--bbmd` the deletion of a foreign device (a BVLC-Result NAK; a write of the BDT gets one with or without `--read-only`). COV subscriptions and the registration of foreign devices stay possible: both are bounded and end with their lifetime |
 | `--password-file` | `BACNETCTL_SERVER_PASSWORD_FILE` | File that holds the password DeviceCommunicationControl and ReinitializeDevice must carry, at most 20 octets (`-` = stdin; one line break at the end is not part of it). Never printed. Not `BACNETCTL_PASSWORD_FILE`, which is what the client commands send. With `--read-only`, DeviceCommunicationControl is refused without checking it |
 | `--password` | `BACNETCTL_SERVER_PASSWORD` | The password itself. `--password` is deprecated (it puts the password on the command line); the variable is not. One flag or one variable, not both |
 | `--bbmd` | `BACNETCTL_SERVER_BBMD` | Also be a BBMD on the same address: forward broadcasts and accept foreign devices (unless `--no-foreign-devices`) |
-| `--bdt` | `BACNETCTL_SERVER_BDT` | Peer BBMDs, `host[:port][/mask]` (mask 255.255.255.255 unless given); the BBMD itself is added |
+| `--bdt` | `BACNETCTL_SERVER_BDT` | Peer BBMDs, `host[:port][/mask]` (mask 255.255.255.255 unless given); the BBMD itself is added. No client can change the table (135-2024, J.4.4.2) |
 | `--bbmd-address` | `BACNETCTL_SERVER_BBMD_ADDRESS` | The BBMD's own address (default: `--listen`, or the IPv4 address of `--interface`) |
 | `--no-foreign-devices` | `BACNETCTL_SERVER_NO_FOREIGN` | Refuse foreign device registrations. Recommended when no foreign device is needed: see [SECURITY.md](SECURITY.md#serving-a-simulated-device) |
 | `--duration` | `BACNETCTL_DURATION` | Stop after this many seconds (0 = until Ctrl-C or SIGTERM) |

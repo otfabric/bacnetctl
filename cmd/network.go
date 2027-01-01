@@ -70,7 +70,11 @@ it forwards broadcasts to, each with its broadcast distribution mask.
 
 A BBMD (BACnet/IP broadcast management device) carries broadcasts from one IP subnet to
 the BBMDs of the others, since IP routers do not. The table shows which subnets belong
-together. A device that is no BBMD answers with a negative result.`,
+together. A device that is no BBMD answers with a negative result.
+
+bacnetctl only reads the table. The message that writes it is a legacy operation: a BBMD
+of ANSI/ASHRAE 135-2024 refuses it (J.4.4.2) and is configured through its Network Port
+object.`,
 		`
   # Which BBMDs does this one forward to?
   bacnetctl bbmd bdt --device 192.168.1.1
